@@ -6,6 +6,7 @@
     <AssemblyName>GenshinOverlayLauncher</AssemblyName>
     <RootNamespace>GenshinOverlay.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Title>Kerkenez Genshin Overlay &amp; Launcher</Title>
     <Description>Lightweight system-tray launcher, click-through party HUD timer overlay, and optional native macro engine for Genshin Impact.</Description>
 
@@ -15,6 +16,10 @@
     <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
     <TieredCompilation>true</TieredCompilation>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\GenshinOverlay.Core\GenshinOverlay.Core.csproj" />
