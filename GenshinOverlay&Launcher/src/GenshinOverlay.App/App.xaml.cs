@@ -19,10 +19,14 @@ public partial class App : Application
     private AppConfig? _config;
     private TrayHostService? _trayHost;
     private GameProcessMonitor? _gameMonitor;
+    private GlobalKeyboardHookService? _keyboardHook;
     private CombatSessionController? _combatController;
+    private MacroSessionController? _macroController;
     private HudDetectionController? _hudController;
     private OverlayRenderController? _overlayController;
     private FlyoutWindow? _flyoutWindow;
+    private bool _isGameFocused;
+    private bool _isFlyoutOpen;
     private bool _isShuttingDown;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -43,9 +47,14 @@ public partial class App : Application
         _trayHost = new TrayHostService();
         _trayHost.Initialize("Kerkenez Genshin — Waiting for game");
 
-        _combatController = new CombatSessionController();
+        _keyboardHook = new GlobalKeyboardHookService();
+        _keyboardHook.Start();
+
+        _combatController = new CombatSessionController(_keyboardHook);
         _combatController.SyncTeamAndKeybinds(_config);
-        _combatController.Start();
+
+        _macroController = new MacroSessionController(_keyboardHook);
+        _macroController.SyncSettings(_config.Macros);
 
         _hudController = new HudDetectionController(_config, Dispatcher);
         _hudController.CalibrationSaved += () =>
@@ -78,13 +87,24 @@ public partial class App : Application
             () => _hudController.CacheEntryCount,
             () => _overlayController.ApplySettings(),
             () => _overlayController.StartPreview(TimeSpan.FromSeconds(5)),
+            () => _macroController.SyncSettings(_config.Macros),
+            () => _macroController.StopAll(),
+            () => _macroController.GetRunningMacroIds(),
             () => _combatController.SyncTeamAndKeybinds(_config),
             () => _combatController.GetCurrentSnapshot(),
             () => _combatController.IsHookActive,
             () => _combatController.ResetTimers(),
             RequestExit);
 
-        _flyoutWindow.IsVisibleChanged += (_, _) => _combatController.SetFlyoutOpen(_flyoutWindow.IsVisible);
+        _macroController.RunningMacrosChanged += ids =>
+            Dispatcher.Invoke(() => _flyoutWindow.UpdateRunningMacros(ids));
+
+        _flyoutWindow.IsVisibleChanged += (_, _) =>
+        {
+            _isFlyoutOpen = _flyoutWindow.IsVisible;
+            UpdateHookGate();
+        };
+
         _hudController.HudStateChanged += result => Dispatcher.Invoke(() =>
         {
             _overlayController.UpdateHudState(result);
@@ -128,9 +148,23 @@ public partial class App : Application
         }
     }
 
+    private void UpdateHookGate()
+    {
+        if (_keyboardHook is not null)
+        {
+            _keyboardHook.IsEnabled = _isGameFocused && !_isFlyoutOpen;
+        }
+
+        _combatController?.SetFlyoutOpen(_isFlyoutOpen);
+        _macroController?.SetFlyoutOpen(_isFlyoutOpen);
+    }
+
     private void OnGameStateChanged(GameProcessSnapshot snapshot)
     {
+        _isGameFocused = snapshot.IsForeground;
+        UpdateHookGate();
         _combatController?.SetGameFocused(snapshot.IsForeground);
+        _macroController?.SetGameFocused(snapshot.IsForeground);
         _hudController?.UpdateGameSnapshot(snapshot);
         _overlayController?.UpdateGameFocused(snapshot.IsForeground);
         _flyoutWindow?.UpdateGameState(snapshot);
@@ -208,7 +242,9 @@ public partial class App : Application
         _gameMonitor?.Dispose();
         _overlayController?.Dispose();
         _hudController?.Dispose();
+        _macroController?.Dispose();
         _combatController?.Dispose();
+        _keyboardHook?.Dispose();
         _trayHost?.Dispose();
         _flyoutWindow?.Close();
 

@@ -92,6 +92,8 @@ public sealed class AppConfigStore
         config.CombatKeybinds.Normalize();
         config.Overlay ??= new OverlaySettings();
         config.Overlay.Normalize();
+        config.Macros ??= new MacroSettings();
+        config.Macros.Normalize();
         config.HudCalibrationCache ??= [];
 
         config.Characters ??= [];

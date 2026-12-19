@@ -1,14 +1,19 @@
 using System.Runtime.InteropServices;
 using GenshinOverlay.App.Native;
+using GenshinOverlay.Core.Config;
 
 namespace GenshinOverlay.App.Services;
 
 /// <summary>
-/// Strictly passive WH_KEYBOARD_LL observer. Immediately chains to CallNextHookEx
-/// when disabled (Genshin unfocused or flyout open) for negligible overhead.
+/// Single shared passive WH_KEYBOARD_LL observer for both combat timers and
+/// macro triggers. Immediately chains to CallNextHookEx when disabled
+/// (Genshin unfocused or flyout open) for negligible overhead.
 /// </summary>
 internal sealed class GlobalKeyboardHookService : IDisposable
 {
+    // Tag placed in dwExtraInfo by Win32MacroInputSender so synthetic keys never self-trigger.
+    public const nuint MacroSyntheticTag = 0x4B474D43; // "KGMC"
+
     private readonly Win32Interop.LowLevelKeyboardProc _proc;
     private nint _hookId;
     private volatile bool _isEnabled;
@@ -22,7 +27,11 @@ internal sealed class GlobalKeyboardHookService : IDisposable
 
     public bool IsInstalled => _hookId != nint.Zero;
 
+    /// <summary>Non-synthetic key events for combat timer tracking (isKeyDown, vkCode, altDown).</summary>
     public event Action<bool, int, bool>? KeyEvent;
+
+    /// <summary>Key events including modifier bitmask and synthetic flag (isKeyDown, vkCode, modifiers, isSynthetic).</summary>
+    public event Action<bool, int, HotkeyModifiers, bool>? RawKeyEvent;
 
     public GlobalKeyboardHookService()
     {
@@ -60,10 +69,29 @@ internal sealed class GlobalKeyboardHookService : IDisposable
         if (isKeyDown || isKeyUp)
         {
             var info = Marshal.PtrToStructure<Win32Interop.KBDLLHOOKSTRUCT>(lParam);
-            var altDown = (info.flags & Win32Interop.LLKHF_ALTDOWN) != 0
-                          || (Win32Interop.GetAsyncKeyState(Win32Interop.VK_MENU) & 0x8000) != 0;
+            var isSynthetic = info.dwExtraInfo == MacroSyntheticTag;
+            var vk = unchecked((int)info.vkCode);
 
-            KeyEvent?.Invoke(isKeyDown, unchecked((int)info.vkCode), altDown);
+            var mods = HotkeyModifiers.None;
+            if ((Win32Interop.GetAsyncKeyState(Win32Interop.VK_CONTROL) & 0x8000) != 0) mods |= HotkeyModifiers.Control;
+            if ((info.flags & Win32Interop.LLKHF_ALTDOWN) != 0 ||
+                (Win32Interop.GetAsyncKeyState(Win32Interop.VK_MENU) & 0x8000) != 0)
+            {
+                mods |= HotkeyModifiers.Alt;
+            }
+            if ((Win32Interop.GetAsyncKeyState(Win32Interop.VK_SHIFT) & 0x8000) != 0) mods |= HotkeyModifiers.Shift;
+            if ((Win32Interop.GetAsyncKeyState(Win32Interop.VK_LWIN) & 0x8000) != 0 ||
+                (Win32Interop.GetAsyncKeyState(Win32Interop.VK_RWIN) & 0x8000) != 0)
+            {
+                mods |= HotkeyModifiers.Win;
+            }
+
+            RawKeyEvent?.Invoke(isKeyDown, vk, mods, isSynthetic);
+
+            if (!isSynthetic)
+            {
+                KeyEvent?.Invoke(isKeyDown, vk, mods.HasFlag(HotkeyModifiers.Alt));
+            }
         }
 
         return Win32Interop.CallNextHookEx(_hookId, nCode, wParam, lParam);

@@ -10,7 +10,7 @@ internal sealed class CombatSessionController : IDisposable
     private readonly Lock _sync = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly CombatTimerEngine _engine = new();
-    private readonly GlobalKeyboardHookService _hook = new();
+    private readonly GlobalKeyboardHookService _hook;
 
     private bool _isGameFocused;
     private bool _isFlyoutOpen;
@@ -18,15 +18,10 @@ internal sealed class CombatSessionController : IDisposable
     public bool IsHookInstalled => _hook.IsInstalled;
     public bool IsHookActive => _hook.IsInstalled && _hook.IsEnabled;
 
-    public CombatSessionController()
+    public CombatSessionController(GlobalKeyboardHookService sharedHook)
     {
+        _hook = sharedHook ?? throw new ArgumentNullException(nameof(sharedHook));
         _hook.KeyEvent += OnKeyEvent;
-    }
-
-    public void Start()
-    {
-        _hook.Start();
-        UpdateHookGate();
     }
 
     public void SyncTeamAndKeybinds(AppConfig config)
@@ -53,7 +48,7 @@ internal sealed class CombatSessionController : IDisposable
         }
 
         _isGameFocused = isFocused;
-        UpdateHookGate();
+        ClearIfClosed();
     }
 
     public void SetFlyoutOpen(bool isOpen)
@@ -64,7 +59,7 @@ internal sealed class CombatSessionController : IDisposable
         }
 
         _isFlyoutOpen = isOpen;
-        UpdateHookGate();
+        ClearIfClosed();
     }
 
     public void ResetTimers()
@@ -84,13 +79,9 @@ internal sealed class CombatSessionController : IDisposable
         }
     }
 
-    private void UpdateHookGate()
+    private void ClearIfClosed()
     {
-        var shouldEnable = _isGameFocused && !_isFlyoutOpen;
-        var wasEnabled = _hook.IsEnabled;
-        _hook.IsEnabled = shouldEnable;
-
-        if (wasEnabled && !shouldEnable)
+        if (!_isGameFocused || _isFlyoutOpen)
         {
             lock (_sync)
             {
@@ -118,6 +109,5 @@ internal sealed class CombatSessionController : IDisposable
     public void Dispose()
     {
         _hook.KeyEvent -= OnKeyEvent;
-        _hook.Dispose();
     }
 }

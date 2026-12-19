@@ -778,33 +778,213 @@
 
                     <!-- MACROS TAB -->
                     <StackPanel x:Name="PanelMacros" Visibility="Collapsed">
-                        <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9"
+                        <!-- Mandatory ToS Disclaimer Banner -->
+                        <Border Style="{StaticResource KerkenezCardStyle}"
+                                Margin="0,0,0,9"
                                 Background="{StaticResource WarningSoftBgBrush}"
                                 BorderBrush="{StaticResource WarningBorderBrush}">
                             <StackPanel>
-                                <TextBlock Text="Terms of Service Notice"
+                                <TextBlock Text="Terms of Service Warning"
                                            Foreground="{StaticResource WarningBrush}"
                                            FontSize="12"
                                            FontWeight="SemiBold" />
-                                <TextBlock Text="The optional native C# macro engine (Phase 7, KT-181) will ship disabled by default with randomized timing jitter. Synthesized inputs carry non-zero HoYoverse ToS risk, unlike the passive overlay."
+                                <TextBlock Text="Automated / synthesized inputs (SendInput) violate HoYoverse's Terms of Service. While enforcement risk for basic utility macros is generally low, it is non-zero — you enable macros at your own risk (unlike the passive overlay in Phases 1–6)."
                                            Foreground="{StaticResource TextPrimaryBrush}"
-                                           FontSize="11"
+                                           FontSize="10.8"
                                            Margin="0,3,0,0"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
 
-                        <Border Style="{StaticResource KerkenezCardStyle}">
+                        <!-- Engine Master Toggle & Live Status -->
+                        <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9">
                             <StackPanel>
-                                <TextBlock Text="Native Macro Engine"
+                                <CheckBox x:Name="MacroEngineEnabledCheckBox"
+                                          Content="Enable Macro Engine (disabled by default)"
+                                          Style="{StaticResource KerkenezToggleSwitchStyle}"
+                                          Margin="0,0,0,7"
+                                          Checked="OnMacroEngineToggleChanged"
+                                          Unchecked="OnMacroEngineToggleChanged" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse x:Name="MacroStatusDot"
+                                             Grid.Column="0"
+                                             Width="7"
+                                             Height="7"
+                                             Fill="{StaticResource TextMutedBrush}"
+                                             VerticalAlignment="Center"
+                                             Margin="0,0,6,0" />
+                                    <TextBlock x:Name="MacroStatusText"
+                                               Grid.Column="1"
+                                               Text="Disabled"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               FontSize="11"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <Button x:Name="MacroStopAllButton"
+                                            Grid.Column="2"
+                                            Content="Stop All"
+                                            Style="{StaticResource DangerButtonStyle}"
+                                            Padding="9,3"
+                                            FontSize="10.5"
+                                            IsEnabled="False"
+                                            Click="OnMacroStopAllClick" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Macro List View -->
+                        <StackPanel x:Name="MacroListView">
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="Macros"
                                            Foreground="{StaticResource TextPrimaryBrush}"
                                            FontSize="13"
-                                           FontWeight="SemiBold" />
-                                <TextBlock Text="Toggle repeat, hold repeat, and simple sequence macros with visual key capture will be added in Phase 7 (KT-181)."
-                                           Foreground="{StaticResource TextSecondaryBrush}"
-                                           FontSize="11.5"
-                                           Margin="0,4,0,0"
-                                           TextWrapping="Wrap" />
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button Content="Add Sample (Alt+F)"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="9,4"
+                                            FontSize="11"
+                                            Margin="0,0,5,0"
+                                            Click="OnAddSampleMacroClick" />
+                                    <Button Content="+ New"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Padding="10,4"
+                                            FontSize="11"
+                                            Click="OnNewMacroClick" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Border x:Name="EmptyMacrosCard"
+                                    Style="{StaticResource KerkenezCardStyle}"
+                                    Visibility="Collapsed">
+                                <StackPanel>
+                                    <TextBlock Text="No macros configured."
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               FontSize="12"
+                                               FontWeight="Medium" />
+                                    <TextBlock Text="Create Toggle Repeat, Hold Repeat, or Simple Sequence macros with randomized jitter right in the UI — no scripts required."
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               FontSize="11"
+                                               Margin="0,3,0,0"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
+                            <StackPanel x:Name="MacroCardsHost" />
+                        </StackPanel>
+
+                        <!-- Inline Macro Editor View -->
+                        <Border x:Name="MacroEditorView"
+                                Style="{StaticResource KerkenezCardStyle}"
+                                Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="MacroEditorTitle"
+                                           Text="New Macro"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,9" />
+
+                                <TextBlock Text="Macro Name" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                <TextBox x:Name="MacroNameTextBox" Style="{StaticResource KerkenezTextBoxStyle}" Margin="0,0,0,8" />
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Mode" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                        <ComboBox x:Name="MacroModeComboBox"
+                                                  Style="{StaticResource KerkenezComboBoxStyle}"
+                                                  DisplayMemberPath="Label"
+                                                  SelectedValuePath="Mode"
+                                                  SelectionChanged="OnMacroModeChanged" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Trigger Shortcut" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                        <Button x:Name="MacroTriggerCaptureButton"
+                                                Style="{StaticResource FrostedButtonStyle}"
+                                                Padding="8,5"
+                                                FontSize="11.5"
+                                                Click="OnMacroTriggerCaptureClick" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Repeat Settings (Toggle / Hold) -->
+                                <StackPanel x:Name="MacroRepeatPanel" Margin="0,0,0,8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Target Key" Foreground="{StaticResource TextSecondaryBrush}" FontSize="10.5" Margin="0,0,0,3" />
+                                            <Button x:Name="MacroTargetCaptureButton"
+                                                    Style="{StaticResource FrostedButtonStyle}"
+                                                    Padding="6,5"
+                                                    FontSize="11.5"
+                                                    Click="OnMacroTargetCaptureClick" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Interval (ms)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="10.5" Margin="0,0,0,3" />
+                                            <TextBox x:Name="MacroIntervalTextBox" Style="{StaticResource KerkenezTextBoxStyle}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Text="Jitter (±ms)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="10.5" Margin="0,0,0,3" />
+                                            <TextBox x:Name="MacroJitterTextBox" Style="{StaticResource KerkenezTextBoxStyle}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- Simple Sequence Settings -->
+                                <StackPanel x:Name="MacroSequencePanel" Visibility="Collapsed" Margin="0,0,0,8">
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0"
+                                                   Text="Sequence Steps (ordered key presses)"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   FontSize="11"
+                                                   VerticalAlignment="Center" />
+                                        <Button Grid.Column="1"
+                                                Content="+ Add Step"
+                                                Style="{StaticResource FrostedButtonStyle}"
+                                                Padding="8,3"
+                                                FontSize="10.5"
+                                                Click="OnAddMacroStepClick" />
+                                    </Grid>
+                                    <StackPanel x:Name="MacroSequenceStepsHost" />
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
+                                    <Button Content="Cancel"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="12,5"
+                                            Margin="0,0,6,0"
+                                            Click="OnCancelMacroEditClick" />
+                                    <Button Content="Save Macro"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Padding="12,5"
+                                            Click="OnSaveMacroEditClick" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -893,7 +1073,12 @@
                                 <TextBlock Text="Default is Off — stays quietly in the system tray."
                                            Foreground="{StaticResource TextMutedBrush}"
                                            FontSize="10.5"
-                                           Margin="0,3,0,0" />
+                                           Margin="0,3,0,6" />
+                                <TextBlock x:Name="ElevationStatusText"
+                                           Text="Checking elevation..."
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           FontSize="10.5"
+                                           TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
 

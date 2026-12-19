@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Principal;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -25,6 +26,14 @@ public partial class FlyoutWindow : Window
     private sealed record WhiteBoxModeOption(WhiteBoxDisplayMode Mode, string Label);
     private sealed record StripModeOption(StripFillMode Mode, string Label);
     private sealed record RefreshRateOption(int Hz, string Label);
+    private sealed record MacroModeOption(MacroMode Mode, string Label);
+
+    private static readonly MacroModeOption[] MacroModeOptions =
+    [
+        new(MacroMode.ToggleRepeat, "Toggle Repeat"),
+        new(MacroMode.HoldRepeat, "Hold Repeat"),
+        new(MacroMode.SimpleSequence, "Simple Sequence")
+    ];
 
     private static readonly StripModeOption[] StripModeOptions =
     [
@@ -60,6 +69,9 @@ public partial class FlyoutWindow : Window
     private readonly Func<int> _getHudCacheCount;
     private readonly Action _onOverlaySettingsChanged;
     private readonly Action _previewOverlayAction;
+    private readonly Action _onMacrosChanged;
+    private readonly Action _stopAllMacrosAction;
+    private readonly Func<IReadOnlyCollection<string>> _getRunningMacroIds;
     private readonly Action _onCombatConfigChanged;
     private readonly Func<CombatEngineSnapshot> _getCombatSnapshot;
     private readonly Func<bool> _isHookActive;
@@ -73,6 +85,16 @@ public partial class FlyoutWindow : Window
     private bool _capturingHotkey;
     private bool _capturingRedetectHotkey;
     private string? _capturingCombatBindTag;
+    private bool _capturingMacroTrigger;
+    private bool _capturingMacroTarget;
+    private int? _capturingMacroStepIndex;
+    private string? _editingMacroId;
+    private HotkeyModifiers _editingMacroTriggerMods = HotkeyModifiers.Alt;
+    private int _editingMacroTriggerVk = 0x46;
+    private int _editingMacroTargetVk = 0x46;
+    private List<MacroSequenceStep> _editingMacroSteps = [];
+    private HashSet<string> _runningMacroIds = new(StringComparer.Ordinal);
+    private bool _isGameFocusedForUi;
     private bool _creatingNewTeam;
     private string? _editingCharacterId;
     private List<WhiteBoxTimerKind> _editingPriorityOrder =
@@ -96,6 +118,9 @@ public partial class FlyoutWindow : Window
         Func<int> getHudCacheCount,
         Action onOverlaySettingsChanged,
         Action previewOverlayAction,
+        Action onMacrosChanged,
+        Action stopAllMacrosAction,
+        Func<IReadOnlyCollection<string>> getRunningMacroIds,
         Action onCombatConfigChanged,
         Func<CombatEngineSnapshot> getCombatSnapshot,
         Func<bool> isHookActive,
@@ -117,6 +142,9 @@ public partial class FlyoutWindow : Window
         _getHudCacheCount = getHudCacheCount;
         _onOverlaySettingsChanged = onOverlaySettingsChanged;
         _previewOverlayAction = previewOverlayAction;
+        _onMacrosChanged = onMacrosChanged;
+        _stopAllMacrosAction = stopAllMacrosAction;
+        _getRunningMacroIds = getRunningMacroIds;
         _onCombatConfigChanged = onCombatConfigChanged;
         _getCombatSnapshot = getCombatSnapshot;
         _isHookActive = isHookActive;
@@ -132,9 +160,12 @@ public partial class FlyoutWindow : Window
         CharWhiteBoxModeComboBox.ItemsSource = WhiteBoxModeOptions;
         OverlayStripModeComboBox.ItemsSource = StripModeOptions;
         OverlayRefreshComboBox.ItemsSource = RefreshRateOptions;
+        MacroModeComboBox.ItemsSource = MacroModeOptions;
 
         LoadConfigIntoControls();
         RefreshRosterUi();
+        RefreshMacroUi();
+        UpdateElevationStatusText();
         SelectTab(_config.LastSelectedTab, persist: false);
         FooterConfigText.Text = $"v0.1.0  •  {_configStore.ConfigFilePath}";
 
@@ -166,7 +197,7 @@ public partial class FlyoutWindow : Window
 
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
-        if (!_capturingHotkey && !_capturingRedetectHotkey && _capturingCombatBindTag is null)
+        if (!IsAnyKeyCaptureActive())
         {
             return nint.Zero;
         }
@@ -190,6 +221,18 @@ public partial class FlyoutWindow : Window
             {
                 HandleRedetectHotkeyCaptureVirtualKey(vk);
             }
+            else if (_capturingMacroTrigger)
+            {
+                HandleMacroTriggerCaptureVirtualKey(vk);
+            }
+            else if (_capturingMacroTarget)
+            {
+                HandleMacroTargetCaptureVirtualKey(vk);
+            }
+            else if (_capturingMacroStepIndex is int stepIdx)
+            {
+                HandleMacroStepCaptureVirtualKey(stepIdx, vk);
+            }
             else if (_capturingCombatBindTag is not null)
             {
                 HandleCombatKeybindCaptureVirtualKey(vk);
@@ -199,8 +242,17 @@ public partial class FlyoutWindow : Window
         return nint.Zero;
     }
 
+    private bool IsAnyKeyCaptureActive() =>
+        _capturingHotkey ||
+        _capturingRedetectHotkey ||
+        _capturingMacroTrigger ||
+        _capturingMacroTarget ||
+        _capturingMacroStepIndex.HasValue ||
+        _capturingCombatBindTag is not null;
+
     public void UpdateGameState(GameProcessSnapshot snapshot)
     {
+        _isGameFocusedForUi = snapshot.IsForeground;
         var (label, dotColor) = snapshot.Status switch
         {
             GameRunStatus.RunningFocused => ($"Focused ({snapshot.ProcessName})", Color.FromRgb(0x34, 0xD3, 0x99)),
@@ -233,6 +285,14 @@ public partial class FlyoutWindow : Window
             TelClientRect.Text = "—";
             TelAspect.Text = "—";
         }
+
+        UpdateMacroStatusBanner();
+    }
+
+    public void UpdateRunningMacros(IReadOnlyCollection<string> runningIds)
+    {
+        _runningMacroIds = new HashSet<string>(runningIds, StringComparer.Ordinal);
+        RefreshMacroUi();
     }
 
     public void SetHotkeyStatus(bool success, string? error)
@@ -380,6 +440,7 @@ public partial class FlyoutWindow : Window
         }
 
         StopCombatKeybindCapture();
+        StopMacroKeyCaptures();
         Hide();
     }
 
@@ -409,6 +470,7 @@ public partial class FlyoutWindow : Window
             RedetectHotkeyCaptureButton.Content = _config.RedetectHudHotkey.FormatDisplayString();
 
             LoadOverlaySettingsIntoControls();
+            MacroEngineEnabledCheckBox.IsChecked = _config.Macros.EngineEnabled;
             RefreshCombatKeybindButtons();
         }
         finally
@@ -993,7 +1055,7 @@ public partial class FlyoutWindow : Window
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_capturingHotkey || _capturingRedetectHotkey || _capturingCombatBindTag is not null)
+        if (IsAnyKeyCaptureActive())
         {
             // Handled reliably at the Win32 WndProc level (supports Alt/SysKey and prevents double processing).
             e.Handled = true;
@@ -1013,6 +1075,12 @@ public partial class FlyoutWindow : Window
             if (CharacterEditorView.Visibility == Visibility.Visible)
             {
                 CloseCharacterEditor();
+                return;
+            }
+
+            if (MacroEditorView.Visibility == Visibility.Visible)
+            {
+                CloseMacroEditor();
                 return;
             }
 
@@ -1199,6 +1267,621 @@ public partial class FlyoutWindow : Window
         StopCombatKeybindCapture();
         SaveConfig();
         _onCombatConfigChanged();
+    }
+
+    private void StopMacroKeyCaptures()
+    {
+        _capturingMacroTrigger = false;
+        _capturingMacroTarget = false;
+        _capturingMacroStepIndex = null;
+        MacroTriggerCaptureButton.Content = FormatCombo(_editingMacroTriggerMods, _editingMacroTriggerVk);
+        MacroTargetCaptureButton.Content = HotkeyConfig.FormatVirtualKeyName(_editingMacroTargetVk);
+        if (MacroEditorView.Visibility == Visibility.Visible)
+        {
+            RenderMacroSequenceSteps();
+        }
+    }
+
+    private void ClearOtherCaptures()
+    {
+        StopCombatKeybindCapture();
+        StopMacroKeyCaptures();
+        if (_capturingHotkey)
+        {
+            StopHotkeyCapture();
+            var (ok, err) = _applyHotkeyAction(_config.FlyoutHotkey);
+            SetHotkeyStatus(ok, err);
+        }
+
+        if (_capturingRedetectHotkey)
+        {
+            StopRedetectHotkeyCapture();
+            var (ok, err) = _applyRedetectHotkeyAction(_config.RedetectHudHotkey);
+            SetRedetectHotkeyStatus(ok, err);
+        }
+    }
+
+    private static HotkeyModifiers ReadLiveWin32Modifiers()
+    {
+        var mods = HotkeyModifiers.None;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_CONTROL) < 0) mods |= HotkeyModifiers.Control;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_MENU) < 0) mods |= HotkeyModifiers.Alt;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_SHIFT) < 0) mods |= HotkeyModifiers.Shift;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_LWIN) < 0 || Win32Interop.GetKeyState(Win32Interop.VK_RWIN) < 0)
+        {
+            mods |= HotkeyModifiers.Win;
+        }
+
+        return mods;
+    }
+
+    private static string FormatCombo(HotkeyModifiers mods, int vk) =>
+        new HotkeyConfig { Enabled = true, Modifiers = mods, VirtualKey = vk }.FormatDisplayString();
+
+    private void UpdateElevationStatusText()
+    {
+        var isAdmin = false;
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            var principal = new WindowsPrincipal(identity);
+            isAdmin = principal.IsInRole(WindowsBuiltInRole.Administrator);
+        }
+        catch
+        {
+            // Ignore identity lookup failure.
+        }
+
+        ElevationStatusText.Text = isAdmin
+            ? "Running Elevated (Admin) — hooks, macros, and single-UAC Genshin launch active."
+            : "Running Standard User — elevate app to control Admin Genshin (hooks/macros).";
+        ElevationStatusText.Foreground = (Brush)FindResource(isAdmin ? "SuccessBrush" : "WarningBrush");
+    }
+
+    // --- Macros Tab ---
+
+    private void RefreshMacroUi()
+    {
+        _loadingControls = true;
+        try
+        {
+            MacroEngineEnabledCheckBox.IsChecked = _config.Macros.EngineEnabled;
+            UpdateMacroStatusBanner();
+            RenderMacroCards();
+        }
+        finally
+        {
+            _loadingControls = false;
+        }
+    }
+
+    private void UpdateMacroStatusBanner()
+    {
+        var running = _getRunningMacroIds();
+        _runningMacroIds = new HashSet<string>(running, StringComparer.Ordinal);
+        MacroStopAllButton.IsEnabled = _runningMacroIds.Count > 0;
+
+        if (!_config.Macros.EngineEnabled)
+        {
+            MacroStatusText.Text = "Disabled (default)";
+            MacroStatusDot.Fill = (Brush)FindResource("TextMutedBrush");
+        }
+        else if (_runningMacroIds.Count > 0)
+        {
+            var names = _config.Macros.Macros
+                .Where(m => _runningMacroIds.Contains(m.Id))
+                .Select(m => m.Name);
+            MacroStatusText.Text = $"Running: {string.Join(", ", names)}";
+            MacroStatusDot.Fill = (Brush)FindResource("SuccessBrush");
+        }
+        else if (_isGameFocusedForUi)
+        {
+            MacroStatusText.Text = "Armed — Genshin focused";
+            MacroStatusDot.Fill = (Brush)FindResource("SuccessBrush");
+        }
+        else
+        {
+            MacroStatusText.Text = "Paused — waiting for Genshin focus";
+            MacroStatusDot.Fill = (Brush)FindResource("WarningBrush");
+        }
+    }
+
+    private void RenderMacroCards()
+    {
+        MacroCardsHost.Children.Clear();
+        EmptyMacrosCard.Visibility = _config.Macros.Macros.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var cardStyle = (Style)FindResource("KerkenezCardStyle");
+        var frostedStyle = (Style)FindResource("FrostedButtonStyle");
+        var dangerStyle = (Style)FindResource("DangerButtonStyle");
+        var switchStyle = (Style)FindResource("KerkenezToggleSwitchStyle");
+        var primaryBrush = (Brush)FindResource("TextPrimaryBrush");
+        var secondaryBrush = (Brush)FindResource("TextSecondaryBrush");
+        var accentHoverBrush = (Brush)FindResource("AccentHoverBrush");
+        var successBrush = (Brush)FindResource("SuccessBrush");
+
+        foreach (var macro in _config.Macros.Macros)
+        {
+            var isRunning = _runningMacroIds.Contains(macro.Id);
+            var card = new Border
+            {
+                Style = cardStyle,
+                Margin = new Thickness(0, 0, 0, 7),
+                Padding = new Thickness(11, 9, 11, 9)
+            };
+
+            var root = new StackPanel();
+
+            var topGrid = new Grid();
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            titleRow.Children.Add(new TextBlock
+            {
+                Text = macro.Name,
+                Foreground = primaryBrush,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
+            if (isRunning)
+            {
+                titleRow.Children.Add(new Border
+                {
+                    Margin = new Thickness(6, 0, 0, 0),
+                    Padding = new Thickness(6, 1, 6, 1),
+                    CornerRadius = new CornerRadius(4),
+                    Background = new SolidColorBrush(Color.FromArgb(0x2E, 0x34, 0xD3, 0x99)),
+                    Child = new TextBlock
+                    {
+                        Text = "RUNNING",
+                        Foreground = successBrush,
+                        FontSize = 9.5,
+                        FontWeight = FontWeights.Bold
+                    }
+                });
+            }
+
+            Grid.SetColumn(titleRow, 0);
+            topGrid.Children.Add(titleRow);
+
+            var toggle = new CheckBox
+            {
+                Style = switchStyle,
+                IsChecked = macro.Enabled,
+                Tag = macro.Id,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            toggle.Checked += OnMacroItemEnabledChanged;
+            toggle.Unchecked += OnMacroItemEnabledChanged;
+            Grid.SetColumn(toggle, 1);
+            topGrid.Children.Add(toggle);
+
+            root.Children.Add(topGrid);
+
+            var metaRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 6) };
+            metaRow.Children.Add(new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(0x28, 0x6C, 0x7C, 0xFF)),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(6, 2, 6, 2),
+                Margin = new Thickness(0, 0, 7, 0),
+                Child = new TextBlock
+                {
+                    Text = macro.FormatTriggerDisplay(),
+                    Foreground = accentHoverBrush,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold
+                }
+            });
+            metaRow.Children.Add(new TextBlock
+            {
+                Text = macro.FormatSummary(),
+                Foreground = secondaryBrush,
+                FontSize = 10.8,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            root.Children.Add(metaRow);
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var editBtn = new Button
+            {
+                Content = "Edit",
+                Style = frostedStyle,
+                Padding = new Thickness(9, 3, 9, 3),
+                FontSize = 10.5,
+                Margin = new Thickness(0, 0, 5, 0),
+                Tag = macro.Id
+            };
+            editBtn.Click += OnEditMacroClick;
+
+            var delBtn = new Button
+            {
+                Content = "Delete",
+                Style = dangerStyle,
+                Padding = new Thickness(9, 3, 9, 3),
+                FontSize = 10.5,
+                Tag = macro.Id
+            };
+            delBtn.Click += OnDeleteMacroClick;
+
+            actions.Children.Add(editBtn);
+            actions.Children.Add(delBtn);
+            root.Children.Add(actions);
+
+            card.Child = root;
+            MacroCardsHost.Children.Add(card);
+        }
+    }
+
+    private void OpenMacroEditor(MacroDefinition? existing)
+    {
+        _loadingControls = true;
+        try
+        {
+            _editingMacroId = existing?.Id;
+            MacroEditorTitle.Text = existing is null ? "New Macro" : $"Edit {existing.Name}";
+
+            var source = existing?.Clone() ?? new MacroDefinition
+            {
+                Name = $"Macro {_config.Macros.Macros.Count + 1}",
+                Mode = MacroMode.ToggleRepeat,
+                TriggerModifiers = HotkeyModifiers.Alt,
+                TriggerVirtualKey = 0x46,
+                TargetVirtualKey = 0x46,
+                IntervalMs = 200,
+                JitterMs = 25
+            };
+
+            MacroNameTextBox.Text = source.Name;
+            MacroModeComboBox.SelectedValue = source.Mode;
+            _editingMacroTriggerMods = source.TriggerModifiers;
+            _editingMacroTriggerVk = source.TriggerVirtualKey;
+            _editingMacroTargetVk = source.TargetVirtualKey;
+            MacroIntervalTextBox.Text = source.IntervalMs.ToString(CultureInfo.InvariantCulture);
+            MacroJitterTextBox.Text = source.JitterMs.ToString(CultureInfo.InvariantCulture);
+            _editingMacroSteps = source.SequenceSteps.Count > 0
+                ? source.SequenceSteps.Select(s => s.Clone()).ToList()
+                : [new MacroSequenceStep { VirtualKey = 0x46, DelayAfterMs = 120 }];
+
+            MacroTriggerCaptureButton.Content = FormatCombo(_editingMacroTriggerMods, _editingMacroTriggerVk);
+            MacroTargetCaptureButton.Content = HotkeyConfig.FormatVirtualKeyName(_editingMacroTargetVk);
+            UpdateMacroEditorPanels();
+            RenderMacroSequenceSteps();
+
+            MacroListView.Visibility = Visibility.Collapsed;
+            MacroEditorView.Visibility = Visibility.Visible;
+            MacroNameTextBox.Focus();
+        }
+        finally
+        {
+            _loadingControls = false;
+        }
+    }
+
+    private void CloseMacroEditor()
+    {
+        StopMacroKeyCaptures();
+        _editingMacroId = null;
+        MacroEditorView.Visibility = Visibility.Collapsed;
+        MacroListView.Visibility = Visibility.Visible;
+    }
+
+    private void UpdateMacroEditorPanels()
+    {
+        var mode = MacroModeComboBox.SelectedValue is MacroMode m ? m : MacroMode.ToggleRepeat;
+        MacroRepeatPanel.Visibility = mode != MacroMode.SimpleSequence ? Visibility.Visible : Visibility.Collapsed;
+        MacroSequencePanel.Visibility = mode == MacroMode.SimpleSequence ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RenderMacroSequenceSteps()
+    {
+        MacroSequenceStepsHost.Children.Clear();
+        var frostedStyle = (Style)FindResource("FrostedButtonStyle");
+        var dangerStyle = (Style)FindResource("DangerButtonStyle");
+        var textBoxStyle = (Style)FindResource("KerkenezTextBoxStyle");
+        var secondaryBrush = (Brush)FindResource("TextSecondaryBrush");
+
+        for (var i = 0; i < _editingMacroSteps.Count; i++)
+        {
+            var idx = i;
+            var step = _editingMacroSteps[i];
+
+            var grid = new Grid { Margin = new Thickness(0, 0, 0, 5) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var num = new TextBlock
+            {
+                Text = $"{i + 1}.",
+                Foreground = secondaryBrush,
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(num, 0);
+            grid.Children.Add(num);
+
+            var keyBtn = new Button
+            {
+                Content = _capturingMacroStepIndex == i ? "Press key..." : HotkeyConfig.FormatVirtualKeyName(step.VirtualKey),
+                Style = frostedStyle,
+                Padding = new Thickness(6, 4, 6, 4),
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 5, 0)
+            };
+            keyBtn.Click += (_, _) =>
+            {
+                ClearOtherCaptures();
+                _capturingMacroStepIndex = idx;
+                RenderMacroSequenceSteps();
+                FocusForKeyCapture();
+            };
+            Grid.SetColumn(keyBtn, 1);
+            grid.Children.Add(keyBtn);
+
+            var delayBox = new TextBox
+            {
+                Text = step.DelayAfterMs.ToString(CultureInfo.InvariantCulture),
+                Style = textBoxStyle,
+                Padding = new Thickness(6, 4, 6, 4),
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 5, 0),
+                ToolTip = "Delay after step (ms)"
+            };
+            delayBox.TextChanged += (_, _) =>
+            {
+                if (int.TryParse(delayBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ms))
+                {
+                    step.DelayAfterMs = Math.Clamp(ms, 15, 10000);
+                }
+            };
+            Grid.SetColumn(delayBox, 2);
+            grid.Children.Add(delayBox);
+
+            var delBtn = new Button
+            {
+                Content = "×",
+                Style = dangerStyle,
+                Padding = new Thickness(7, 3, 7, 3),
+                FontSize = 11,
+                IsEnabled = _editingMacroSteps.Count > 1
+            };
+            delBtn.Click += (_, _) =>
+            {
+                _editingMacroSteps.RemoveAt(idx);
+                RenderMacroSequenceSteps();
+            };
+            Grid.SetColumn(delBtn, 3);
+            grid.Children.Add(delBtn);
+
+            MacroSequenceStepsHost.Children.Add(grid);
+        }
+    }
+
+    private void OnMacroEngineToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        _config.Macros.EngineEnabled = MacroEngineEnabledCheckBox.IsChecked == true;
+        SaveConfig();
+        _onMacrosChanged();
+        UpdateMacroStatusBanner();
+    }
+
+    private void OnMacroStopAllClick(object sender, RoutedEventArgs e)
+    {
+        _stopAllMacrosAction();
+        UpdateMacroStatusBanner();
+    }
+
+    private void OnAddSampleMacroClick(object sender, RoutedEventArgs e)
+    {
+        _config.Macros.Macros.Add(MacroSettings.CreateSampleAutoInteract());
+        SaveConfig();
+        _onMacrosChanged();
+        RefreshMacroUi();
+        ShowLaunchFeedback(true, "Added sample macro: Alt+F → F spam (200 ms ±25 ms). Enable engine when ready.");
+    }
+
+    private void OnNewMacroClick(object sender, RoutedEventArgs e) => OpenMacroEditor(null);
+
+    private void OnEditMacroClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string id)
+        {
+            var found = _config.Macros.Macros.FirstOrDefault(m => m.Id == id);
+            if (found is not null)
+            {
+                OpenMacroEditor(found);
+            }
+        }
+    }
+
+    private void OnDeleteMacroClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string id)
+        {
+            var found = _config.Macros.Macros.FirstOrDefault(m => m.Id == id);
+            if (found is not null)
+            {
+                _config.Macros.Macros.Remove(found);
+                SaveConfig();
+                _onMacrosChanged();
+                RefreshMacroUi();
+                ShowLaunchFeedback(true, $"Deleted macro \"{found.Name}\".");
+            }
+        }
+    }
+
+    private void OnMacroItemEnabledChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingControls || sender is not CheckBox cb || cb.Tag is not string id)
+        {
+            return;
+        }
+
+        var found = _config.Macros.Macros.FirstOrDefault(m => m.Id == id);
+        if (found is not null)
+        {
+            found.Enabled = cb.IsChecked == true;
+            SaveConfig();
+            _onMacrosChanged();
+            UpdateMacroStatusBanner();
+        }
+    }
+
+    private void OnMacroModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        UpdateMacroEditorPanels();
+    }
+
+    private void OnMacroTriggerCaptureClick(object sender, RoutedEventArgs e)
+    {
+        ClearOtherCaptures();
+        _capturingMacroTrigger = true;
+        MacroTriggerCaptureButton.Content = "Press shortcut...";
+        FocusForKeyCapture();
+    }
+
+    private void OnMacroTargetCaptureClick(object sender, RoutedEventArgs e)
+    {
+        ClearOtherCaptures();
+        _capturingMacroTarget = true;
+        MacroTargetCaptureButton.Content = "Press key...";
+        FocusForKeyCapture();
+    }
+
+    private void OnAddMacroStepClick(object sender, RoutedEventArgs e)
+    {
+        _editingMacroSteps.Add(new MacroSequenceStep { VirtualKey = 0x46, DelayAfterMs = 120 });
+        RenderMacroSequenceSteps();
+    }
+
+    private void OnCancelMacroEditClick(object sender, RoutedEventArgs e) => CloseMacroEditor();
+
+    private void OnSaveMacroEditClick(object sender, RoutedEventArgs e)
+    {
+        var name = MacroNameTextBox.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(name))
+        {
+            ShowLaunchFeedback(false, "Macro name is required.");
+            return;
+        }
+
+        if (!int.TryParse(MacroIntervalTextBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var intervalMs) || intervalMs < 20)
+        {
+            ShowLaunchFeedback(false, "Interval must be at least 20 ms.");
+            return;
+        }
+
+        if (!int.TryParse(MacroJitterTextBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var jitterMs) || jitterMs < 0)
+        {
+            ShowLaunchFeedback(false, "Jitter must be 0 or greater (ms).");
+            return;
+        }
+
+        var mode = MacroModeComboBox.SelectedValue is MacroMode m ? m : MacroMode.ToggleRepeat;
+        var def = new MacroDefinition
+        {
+            Id = _editingMacroId ?? Guid.NewGuid().ToString("N"),
+            Name = name,
+            Enabled = true,
+            Mode = mode,
+            TriggerModifiers = _editingMacroTriggerMods,
+            TriggerVirtualKey = _editingMacroTriggerVk,
+            TargetVirtualKey = _editingMacroTargetVk,
+            IntervalMs = intervalMs,
+            JitterMs = jitterMs,
+            SequenceSteps = _editingMacroSteps.Select(s => s.Clone()).ToList()
+        };
+        def.Normalize();
+
+        var idx = _config.Macros.Macros.FindIndex(x => x.Id == def.Id);
+        if (idx >= 0)
+        {
+            def.Enabled = _config.Macros.Macros[idx].Enabled;
+            _config.Macros.Macros[idx] = def;
+        }
+        else
+        {
+            _config.Macros.Macros.Add(def);
+        }
+
+        SaveConfig();
+        _onMacrosChanged();
+        CloseMacroEditor();
+        RefreshMacroUi();
+        ShowLaunchFeedback(true, $"Saved macro \"{def.Name}\".");
+    }
+
+    private void HandleMacroTriggerCaptureVirtualKey(int vk)
+    {
+        if (vk == Win32Interop.VK_ESCAPE)
+        {
+            StopMacroKeyCaptures();
+            return;
+        }
+
+        if (HotkeyConfig.IsModifierVirtualKey(vk))
+        {
+            return;
+        }
+
+        _editingMacroTriggerMods = ReadLiveWin32Modifiers();
+        _editingMacroTriggerVk = vk;
+        StopMacroKeyCaptures();
+    }
+
+    private void HandleMacroTargetCaptureVirtualKey(int vk)
+    {
+        if (vk == Win32Interop.VK_ESCAPE)
+        {
+            StopMacroKeyCaptures();
+            return;
+        }
+
+        if (!CombatKeybindSettings.IsValidKey(vk))
+        {
+            return;
+        }
+
+        _editingMacroTargetVk = vk;
+        StopMacroKeyCaptures();
+    }
+
+    private void HandleMacroStepCaptureVirtualKey(int stepIdx, int vk)
+    {
+        if (vk == Win32Interop.VK_ESCAPE)
+        {
+            StopMacroKeyCaptures();
+            return;
+        }
+
+        if (!CombatKeybindSettings.IsValidKey(vk))
+        {
+            return;
+        }
+
+        if (stepIdx >= 0 && stepIdx < _editingMacroSteps.Count)
+        {
+            _editingMacroSteps[stepIdx].VirtualKey = vk;
+        }
+
+        StopMacroKeyCaptures();
     }
 
     private void StopCombatKeybindCapture()
