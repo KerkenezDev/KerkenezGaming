@@ -617,6 +617,7 @@ public partial class FlyoutWindow : Window
         OverlayBoxTextTextBox.Text = ov.BoxTextColorHex;
         OverlayReadyColorTextBox.Text = ov.ReadyColorHex;
         OverlayCooldownColorTextBox.Text = ov.CooldownColorHex;
+        OverlayDurationInactiveColorTextBox.Text = ov.DurationInactiveColorHex;
     }
 
     private void OnOverlaySettingChanged(object sender, RoutedEventArgs e)
@@ -701,6 +702,11 @@ public partial class FlyoutWindow : Window
         if (OverlaySettings.IsValidHexColor(OverlayCooldownColorTextBox.Text))
         {
             _config.Overlay.CooldownColorHex = OverlayCooldownColorTextBox.Text.Trim().ToUpperInvariant();
+        }
+
+        if (OverlaySettings.IsValidHexColor(OverlayDurationInactiveColorTextBox.Text))
+        {
+            _config.Overlay.DurationInactiveColorHex = OverlayDurationInactiveColorTextBox.Text.Trim().ToUpperInvariant();
         }
 
         SaveConfig();
@@ -939,7 +945,12 @@ public partial class FlyoutWindow : Window
             CharHasHoldECheckBox.IsChecked = source.HasHoldSkill;
             CharHoldECdTextBox.Text = FormatSeconds(source.HoldSkillCooldownSeconds);
             CharHoldThresholdTextBox.Text = FormatSeconds(source.HoldThresholdSeconds);
+            CharHasSkillDurationCheckBox.IsChecked = source.HasSkillDuration;
+            CharSkillDurationTextBox.Text = FormatSeconds(source.SkillDurationSeconds);
+            CharHoldSkillDurationTextBox.Text = FormatSeconds(source.HoldSkillDurationSeconds);
             CharQCdTextBox.Text = FormatSeconds(source.BurstCooldownSeconds);
+            CharHasBurstDurationCheckBox.IsChecked = source.HasBurstDuration;
+            CharBurstDurationTextBox.Text = FormatSeconds(source.BurstDurationSeconds);
 
             CharItemEnabledCheckBox.IsChecked = source.ItemTimer.Enabled;
             CharItemNameTextBox.Text = source.ItemTimer.Name;
@@ -973,6 +984,16 @@ public partial class FlyoutWindow : Window
     private void UpdateCharEditorConditionalPanels()
     {
         CharHoldEPanel.Visibility = CharHasHoldECheckBox.IsChecked == true
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        CharSkillDurationPanel.Visibility = CharHasSkillDurationCheckBox.IsChecked == true
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        CharHoldSkillDurationStack.Visibility =
+            CharHasSkillDurationCheckBox.IsChecked == true && CharHasHoldECheckBox.IsChecked == true
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        CharBurstDurationPanel.Visibility = CharHasBurstDurationCheckBox.IsChecked == true
             ? Visibility.Visible
             : Visibility.Collapsed;
         CharItemPanel.Visibility = CharItemEnabledCheckBox.IsChecked == true
@@ -2060,7 +2081,15 @@ public partial class FlyoutWindow : Window
                 parts.Add(s.IsSkillRecharging
                     ? $"E {s.SkillRemainingSeconds:0.0}s ({s.CurrentSkillCharges}/{s.MaxSkillCharges})"
                     : $"E Ready ({s.CurrentSkillCharges}/{s.MaxSkillCharges})");
+                if (s.IsSkillDurationActive)
+                {
+                    parts.Add($"E Dur {s.SkillDurationRemainingSeconds:0.0}s");
+                }
                 parts.Add(s.IsBurstReady ? "Q Ready" : $"Q {s.BurstRemainingSeconds:0.0}s");
+                if (s.IsBurstDurationActive)
+                {
+                    parts.Add($"Q Dur {s.BurstDurationRemainingSeconds:0.0}s");
+                }
                 if (s.ItemPhase is ItemTimerPhase.Lasting or ItemTimerPhase.Arming)
                 {
                     parts.Add($"{s.ItemPhase} {s.ItemRemainingSeconds:0.0}s");
@@ -2395,6 +2424,35 @@ public partial class FlyoutWindow : Window
             }
         }
 
+        var hasSkillDur = CharHasSkillDurationCheckBox.IsChecked == true;
+        var skillDur = 0.0;
+        var holdSkillDur = 0.0;
+        if (hasSkillDur)
+        {
+            if (!TryParseDoubleFlexible(CharSkillDurationTextBox.Text, out skillDur) || skillDur < 0)
+            {
+                ShowLaunchFeedback(false, "E duration must be a valid non-negative number.");
+                return;
+            }
+
+            if (hasHoldE && (!TryParseDoubleFlexible(CharHoldSkillDurationTextBox.Text, out holdSkillDur) || holdSkillDur < 0))
+            {
+                ShowLaunchFeedback(false, "Hold E duration must be a valid non-negative number.");
+                return;
+            }
+        }
+
+        var hasBurstDur = CharHasBurstDurationCheckBox.IsChecked == true;
+        var burstDur = 0.0;
+        if (hasBurstDur)
+        {
+            if (!TryParseDoubleFlexible(CharBurstDurationTextBox.Text, out burstDur) || burstDur < 0)
+            {
+                ShowLaunchFeedback(false, "Q duration must be a valid non-negative number.");
+                return;
+            }
+        }
+
         var itemEnabled = CharItemEnabledCheckBox.IsChecked == true;
         var itemArm = 5.0;
         var itemLast = 10.0;
@@ -2422,11 +2480,16 @@ public partial class FlyoutWindow : Window
             Id = _editingCharacterId ?? Guid.NewGuid().ToString("N"),
             Name = name,
             TapSkillCooldownSeconds = tapE,
+            HasSkillDuration = hasSkillDur,
+            SkillDurationSeconds = skillDur,
             HasHoldSkill = hasHoldE,
             HoldSkillCooldownSeconds = holdE,
+            HoldSkillDurationSeconds = holdSkillDur,
             HoldThresholdSeconds = holdThreshold,
             SkillMaxCharges = charges,
             BurstCooldownSeconds = burstQ,
+            HasBurstDuration = hasBurstDur,
+            BurstDurationSeconds = burstDur,
             ItemTimer = new ItemPassiveTimerConfig
             {
                 Enabled = itemEnabled,
@@ -2626,17 +2689,21 @@ public partial class FlyoutWindow : Window
 
     private static string FormatCharacterSummary(CharacterProfile ch)
     {
-        var parts = new List<string>(4)
+        var parts = new List<string>(5)
         {
-            $"E {FormatSeconds(ch.TapSkillCooldownSeconds)}s" + (ch.SkillMaxCharges > 1 ? $" (×{ch.SkillMaxCharges})" : string.Empty)
+            $"E {FormatSeconds(ch.TapSkillCooldownSeconds)}s"
+            + (ch.HasSkillDuration && ch.SkillDurationSeconds > 0 ? $"/{FormatSeconds(ch.SkillDurationSeconds)}s dur" : string.Empty)
+            + (ch.SkillMaxCharges > 1 ? $" (×{ch.SkillMaxCharges})" : string.Empty)
         };
 
         if (ch.HasHoldSkill)
         {
-            parts.Add($"Hold E {FormatSeconds(ch.HoldSkillCooldownSeconds)}s");
+            parts.Add($"Hold E {FormatSeconds(ch.HoldSkillCooldownSeconds)}s"
+                      + (ch.HasSkillDuration && ch.HoldSkillDurationSeconds > 0 ? $"/{FormatSeconds(ch.HoldSkillDurationSeconds)}s dur" : string.Empty));
         }
 
-        parts.Add($"Q {FormatSeconds(ch.BurstCooldownSeconds)}s");
+        parts.Add($"Q {FormatSeconds(ch.BurstCooldownSeconds)}s"
+                  + (ch.HasBurstDuration && ch.BurstDurationSeconds > 0 ? $"/{FormatSeconds(ch.BurstDurationSeconds)}s dur" : string.Empty));
 
         if (ch.ItemTimer.Enabled)
         {

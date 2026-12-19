@@ -183,22 +183,26 @@ internal sealed class OverlayRenderController : IDisposable
 
         var slots = new Dictionary<PartySlotIndex, SlotTimerSnapshot>
         {
-            // Slot 1: Item timer ticking on white box, E/Q ready
+            // Slot 1: Item timer ticking on white box; E continuous Ready + Active (fully green), Q single Ready
             [PartySlotIndex.Slot1] = new(
                 PartySlotIndex.Slot1, "p1", "Preview 1", false, 1, 1, true, false, 0, 0, true, 0, 0,
                 ItemTimerPhase.Lasting, "Sacrificial Jade", rem, total,
-                new WhiteBoxTimerReadout(true, WhiteBoxTimerKind.ItemTimer, TimerVisualState.ItemLasting, "Item", rem, total)),
-            // Slot 2: Active on-field, E draining on strip + white box
+                new WhiteBoxTimerReadout(true, WhiteBoxTimerKind.ItemTimer, TimerVisualState.ItemLasting, "Item", rem, total),
+                HasSkillDuration: true, IsSkillDurationActive: true, SkillDurationRemainingSeconds: rem, SkillDurationTotalSeconds: total),
+            // Slot 2: Active on-field; E On CD + Active (Red middle + Green top tip!), Q single Ready
             [PartySlotIndex.Slot2] = new(
                 PartySlotIndex.Slot2, "p2", "Preview 2", true, 0, 1, false, true, rem, total, true, 0, 0,
                 ItemTimerPhase.Disabled, null, 0, 0,
-                new WhiteBoxTimerReadout(true, WhiteBoxTimerKind.SkillE, TimerVisualState.SkillCooldown, "E", rem, total)),
-            // Slot 3: Q draining on strip, white box idle (hidden)
+                new WhiteBoxTimerReadout(true, WhiteBoxTimerKind.SkillE, TimerVisualState.SkillCooldown, "E", rem, total),
+                HasSkillDuration: true, IsSkillDurationActive: true, SkillDurationRemainingSeconds: rem, SkillDurationTotalSeconds: total),
+            // Slot 3: E Ready + Inactive (Green middle + Yellow top tip!), Q On CD + Active (Red middle + Green bottom tip!)
             [PartySlotIndex.Slot3] = new(
                 PartySlotIndex.Slot3, "p3", "Preview 3", false, 1, 1, true, false, 0, 0, false, rem, total,
                 ItemTimerPhase.Disabled, null, 0, 0,
-                WhiteBoxTimerReadout.Idle),
-            // Slot 4: All ready (strip green, white box hidden)
+                WhiteBoxTimerReadout.Idle,
+                HasSkillDuration: true, IsSkillDurationActive: false,
+                HasBurstDuration: true, IsBurstDurationActive: true, BurstDurationRemainingSeconds: rem, BurstDurationTotalSeconds: total),
+            // Slot 4: Standard single E & Q pieces (all Ready)
             [PartySlotIndex.Slot4] = new(
                 PartySlotIndex.Slot4, "p4", "Preview 4", false, 1, 1, true, false, 0, 0, true, 0, 0,
                 ItemTimerPhase.Disabled, null, 0, 0,

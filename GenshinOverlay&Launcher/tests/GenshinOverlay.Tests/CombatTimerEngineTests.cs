@@ -300,5 +300,130 @@ public class CombatTimerEngineTests
         Assert.False(engine.GetSnapshot(S(1)).Slots[PartySlotIndex.Slot1].WhiteBox.IsTicking);
     }
 
+    [Fact]
+    public void SkillDuration_LongerThanCooldown_TransitionsCleanlyAndRefreshesOnRecast()
+    {
+        var furina = new CharacterProfile
+        {
+            Name = "Furina",
+            TapSkillCooldownSeconds = 20.0,
+            HasSkillDuration = true,
+            SkillDurationSeconds = 30.0,
+            SkillMaxCharges = 1
+        };
+
+        var engine = CreateDefaultEngine(slot1: furina);
+        engine.OnKeyDown(Vk1, false, S(0));
+        engine.OnKeyDown(VkE, false, S(0));
+        engine.OnKeyUp(VkE, S(0.1));
+
+        // t=10: On CD (10s left) + Duration Active (20s left)
+        var s = engine.GetSnapshot(S(10)).Slots[PartySlotIndex.Slot1];
+        Assert.True(s.HasSkillDuration);
+        Assert.False(s.IsSkillReady);
+        Assert.True(s.IsSkillDurationActive);
+        Assert.Equal(10.0, s.SkillRemainingSeconds, 3);
+        Assert.Equal(20.0, s.SkillDurationRemainingSeconds, 3);
+
+        // t=25: CD Finished (Ready!) + Duration still Active (5s left!)
+        s = engine.GetSnapshot(S(25)).Slots[PartySlotIndex.Slot1];
+        Assert.True(s.IsSkillReady);
+        Assert.True(s.IsSkillDurationActive);
+        Assert.Equal(5.0, s.SkillDurationRemainingSeconds, 3);
+
+        // Recast at t=26 -> refreshes duration back to 30s
+        engine.OnKeyDown(VkE, false, S(26));
+        engine.OnKeyUp(VkE, S(26.1));
+        s = engine.GetSnapshot(S(26.1)).Slots[PartySlotIndex.Slot1];
+        Assert.False(s.IsSkillReady);
+        Assert.True(s.IsSkillDurationActive);
+        Assert.Equal(29.9, s.SkillDurationRemainingSeconds, 3);
+
+        // t=60: CD Finished + Duration Expired (Inactive!)
+        s = engine.GetSnapshot(S(60)).Slots[PartySlotIndex.Slot1];
+        Assert.True(s.IsSkillReady);
+        Assert.False(s.IsSkillDurationActive);
+    }
+
+    [Fact]
+    public void SkillDuration_ShorterThanCooldown_ExpiresWhileStillOnCooldown()
+    {
+        var fischl = new CharacterProfile
+        {
+            Name = "Fischl",
+            TapSkillCooldownSeconds = 25.0,
+            HasSkillDuration = true,
+            SkillDurationSeconds = 10.0
+        };
+
+        var engine = CreateDefaultEngine(slot1: fischl);
+        engine.OnKeyDown(Vk1, false, S(0));
+        engine.OnKeyDown(VkE, false, S(0));
+        engine.OnKeyUp(VkE, S(0.1));
+
+        var s = engine.GetSnapshot(S(12)).Slots[PartySlotIndex.Slot1];
+        Assert.False(s.IsSkillReady);
+        Assert.False(s.IsSkillDurationActive);
+        Assert.Equal(13.0, s.SkillRemainingSeconds, 3);
+    }
+
+    [Fact]
+    public void HoldSkillDuration_UsesHoldDurationWhenHeld_AndTapDurationWhenTapped()
+    {
+        var ch = new CharacterProfile
+        {
+            Name = "HoldDur",
+            TapSkillCooldownSeconds = 5.0,
+            HasHoldSkill = true,
+            HoldSkillCooldownSeconds = 12.0,
+            HoldThresholdSeconds = 0.4,
+            HasSkillDuration = true,
+            SkillDurationSeconds = 4.0,
+            HoldSkillDurationSeconds = 20.0
+        };
+
+        var engine = CreateDefaultEngine(slot1: ch);
+        engine.OnKeyDown(Vk1, false, S(0));
+
+        // Tap (0.1s)
+        engine.OnKeyDown(VkE, false, S(0));
+        engine.OnKeyUp(VkE, S(0.1));
+        Assert.Equal(4.0, engine.GetSnapshot(S(0.1)).Slots[PartySlotIndex.Slot1].SkillDurationRemainingSeconds, 3);
+
+        // Hold (0.6s) after CD ready
+        engine.OnKeyDown(VkE, false, S(10.0));
+        engine.OnKeyUp(VkE, S(10.6));
+        var s = engine.GetSnapshot(S(10.6)).Slots[PartySlotIndex.Slot1];
+        Assert.Equal(12.0, s.SkillRemainingSeconds, 3);
+        Assert.Equal(20.0, s.SkillDurationRemainingSeconds, 3);
+    }
+
+    [Fact]
+    public void BurstDuration_TriggeredByQAndAltSlot_TracksIndependentlyOfCooldown()
+    {
+        var bennett = new CharacterProfile
+        {
+            Name = "Bennett",
+            BurstCooldownSeconds = 15.0,
+            HasBurstDuration = true,
+            BurstDurationSeconds = 12.0
+        };
+
+        var engine = CreateDefaultEngine(slot1: bennett, enableAltInstantBurst: true);
+        engine.OnKeyDown(Vk1, altHeld: true, S(0));
+
+        var s = engine.GetSnapshot(S(5)).Slots[PartySlotIndex.Slot1];
+        Assert.True(s.HasBurstDuration);
+        Assert.False(s.IsBurstReady);
+        Assert.True(s.IsBurstDurationActive);
+        Assert.Equal(10.0, s.BurstRemainingSeconds, 3);
+        Assert.Equal(7.0, s.BurstDurationRemainingSeconds, 3);
+
+        // At t=13: Q duration expired while Q still on CD (2s left)
+        s = engine.GetSnapshot(S(13)).Slots[PartySlotIndex.Slot1];
+        Assert.False(s.IsBurstReady);
+        Assert.False(s.IsBurstDurationActive);
+    }
+
     private static int VkAltTest(int vk) => vk;
 }

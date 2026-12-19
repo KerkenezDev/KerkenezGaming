@@ -19,8 +19,12 @@ public partial class OverlayWindow : Window
         public required Ellipse BoxWarningDot { get; init; }
         public required Border SkillTrack { get; init; }
         public required Border SkillFill { get; init; }
+        public required Border SkillTipTrack { get; init; }
+        public required Border SkillTipFill { get; init; }
         public required Border BurstTrack { get; init; }
         public required Border BurstFill { get; init; }
+        public required Border BurstTipTrack { get; init; }
+        public required Border BurstTipFill { get; init; }
         public required Ellipse StripWarningDot { get; init; }
     }
 
@@ -42,6 +46,7 @@ public partial class OverlayWindow : Window
     private SolidColorBrush _boxTextBrush = CreateFrozenBrush(Color.FromRgb(0x3B, 0x42, 0x55));
     private SolidColorBrush _readyBrush = CreateFrozenBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
     private SolidColorBrush _cooldownBrush = CreateFrozenBrush(Color.FromRgb(0xEF, 0x44, 0x44));
+    private SolidColorBrush _durationInactiveBrush = CreateFrozenBrush(Color.FromRgb(0xFA, 0xCC, 0x15));
     private FontFamily _boxFontFamily = new(OverlaySettings.DefaultFontFamily);
 
     private string _cachedStyleSignature = string.Empty;
@@ -90,6 +95,7 @@ public partial class OverlayWindow : Window
             settings.BoxTextColorHex,
             settings.ReadyColorHex,
             settings.CooldownColorHex,
+            settings.DurationInactiveColorHex,
             settings.FontFamily);
 
         if (sig == _cachedStyleSignature)
@@ -103,6 +109,7 @@ public partial class OverlayWindow : Window
         _boxTextBrush = ParseFrozenBrush(settings.BoxTextColorHex, Color.FromRgb(0x3B, 0x42, 0x55));
         _readyBrush = ParseFrozenBrush(settings.ReadyColorHex, Color.FromRgb(0x22, 0xC5, 0x5E));
         _cooldownBrush = ParseFrozenBrush(settings.CooldownColorHex, Color.FromRgb(0xEF, 0x44, 0x44));
+        _durationInactiveBrush = ParseFrozenBrush(settings.DurationInactiveColorHex, Color.FromRgb(0xFA, 0xCC, 0x15));
 
         try
         {
@@ -187,9 +194,25 @@ public partial class OverlayWindow : Window
                 group.BoxWarningDot.Visibility = Visibility.Collapsed;
             }
 
-            // Right-Side 2-Piece Strip (Top = E, Bottom = Q)
+            // Right-Side 2-Piece Strip (Top = E, Bottom = Q) + optional outer 20% duration tips
             if (state.ShowStrip && !state.SkillStripRect.IsEmpty && !state.BurstStripRect.IsEmpty)
             {
+                if (state.HasSkillDurationTip && !state.SkillDurationTipRect.IsEmpty)
+                {
+                    RenderDurationTipPiece(
+                        group.SkillTipTrack,
+                        group.SkillTipFill,
+                        state.SkillDurationTipRect,
+                        state.SkillTipState,
+                        state.SkillDurationFraction,
+                        settings.StripMode,
+                        anchorBottom: true);
+                }
+                else
+                {
+                    group.SkillTipTrack.Visibility = Visibility.Collapsed;
+                }
+
                 RenderStripPiece(
                     group.SkillTrack,
                     group.SkillFill,
@@ -206,13 +229,32 @@ public partial class OverlayWindow : Window
                     state.BurstCooldownFraction,
                     settings.StripMode);
 
+                if (state.HasBurstDurationTip && !state.BurstDurationTipRect.IsEmpty)
+                {
+                    RenderDurationTipPiece(
+                        group.BurstTipTrack,
+                        group.BurstTipFill,
+                        state.BurstDurationTipRect,
+                        state.BurstTipState,
+                        state.BurstDurationFraction,
+                        settings.StripMode,
+                        anchorBottom: false);
+                }
+                else
+                {
+                    group.BurstTipTrack.Visibility = Visibility.Collapsed;
+                }
+
                 if (state.ShowPartialPartyDot && !state.ShowWhiteBox)
                 {
-                    var dotSize = Math.Clamp(state.SkillStripRect.Width * 0.9, 6.0, 9.0);
+                    var topAnchor = state.HasSkillDurationTip && !state.SkillDurationTipRect.IsEmpty
+                        ? state.SkillDurationTipRect
+                        : state.SkillStripRect;
+                    var dotSize = Math.Clamp(topAnchor.Width * 0.9, 6.0, 9.0);
                     group.StripWarningDot.Width = dotSize;
                     group.StripWarningDot.Height = dotSize;
-                    Canvas.SetLeft(group.StripWarningDot, state.SkillStripRect.Right - (dotSize * 0.5));
-                    Canvas.SetTop(group.StripWarningDot, state.SkillStripRect.Top - (dotSize * 0.5));
+                    Canvas.SetLeft(group.StripWarningDot, topAnchor.Right - (dotSize * 0.5));
+                    Canvas.SetTop(group.StripWarningDot, topAnchor.Top - (dotSize * 0.5));
                     group.StripWarningDot.Visibility = Visibility.Visible;
                 }
                 else
@@ -223,7 +265,9 @@ public partial class OverlayWindow : Window
             else
             {
                 group.SkillTrack.Visibility = Visibility.Collapsed;
+                group.SkillTipTrack.Visibility = Visibility.Collapsed;
                 group.BurstTrack.Visibility = Visibility.Collapsed;
+                group.BurstTipTrack.Visibility = Visibility.Collapsed;
                 group.StripWarningDot.Visibility = Visibility.Collapsed;
             }
         }
@@ -289,6 +333,62 @@ public partial class OverlayWindow : Window
         track.Visibility = Visibility.Visible;
     }
 
+    private void RenderDurationTipPiece(
+        Border track,
+        Border fill,
+        DipRect rect,
+        DurationTipState tipState,
+        double durationFraction,
+        StripFillMode mode,
+        bool anchorBottom)
+    {
+        var corner = Math.Clamp(rect.Width * 0.25, 1.0, 2.5);
+        track.Width = rect.Width;
+        track.Height = rect.Height;
+        track.CornerRadius = new CornerRadius(corner);
+        fill.CornerRadius = new CornerRadius(corner);
+
+        Canvas.SetLeft(track, rect.Left);
+        Canvas.SetTop(track, rect.Top);
+
+        switch (tipState)
+        {
+            case DurationTipState.Active:
+                if (mode == StripFillMode.DrainingProgress)
+                {
+                    track.Background = _trackBrush;
+                    fill.Background = _readyBrush;
+                    fill.Height = rect.Height * Math.Clamp(durationFraction, 0.15, 1.0);
+                    fill.VerticalAlignment = anchorBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+                }
+                else
+                {
+                    track.Background = Brushes.Transparent;
+                    fill.Background = _readyBrush;
+                    fill.Height = rect.Height;
+                    fill.VerticalAlignment = VerticalAlignment.Stretch;
+                }
+                break;
+
+            case DurationTipState.ReadyInactive:
+                track.Background = Brushes.Transparent;
+                fill.Background = _durationInactiveBrush;
+                fill.Height = rect.Height;
+                fill.VerticalAlignment = VerticalAlignment.Stretch;
+                break;
+
+            case DurationTipState.CooldownInactive:
+            default:
+                track.Background = mode == StripFillMode.DrainingProgress ? _trackBrush : Brushes.Transparent;
+                fill.Background = _cooldownBrush;
+                fill.Height = rect.Height;
+                fill.VerticalAlignment = VerticalAlignment.Stretch;
+                break;
+        }
+
+        track.Visibility = Visibility.Visible;
+    }
+
     private void EnsureTopmostNoActivate()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
@@ -341,10 +441,26 @@ public partial class OverlayWindow : Window
                 Visibility = Visibility.Collapsed
             };
 
+            var skillTipFill = new Border { Background = _readyBrush };
+            var skillTipTrack = new Border
+            {
+                Child = skillTipFill,
+                ClipToBounds = true,
+                Visibility = Visibility.Collapsed
+            };
+
             var burstFill = new Border { Background = _readyBrush };
             var burstTrack = new Border
             {
                 Child = burstFill,
+                ClipToBounds = true,
+                Visibility = Visibility.Collapsed
+            };
+
+            var burstTipFill = new Border { Background = _readyBrush };
+            var burstTipTrack = new Border
+            {
+                Child = burstTipFill,
                 ClipToBounds = true,
                 Visibility = Visibility.Collapsed
             };
@@ -359,8 +475,10 @@ public partial class OverlayWindow : Window
 
             OverlayCanvas.Children.Add(boxBorder);
             OverlayCanvas.Children.Add(boxWarningDot);
+            OverlayCanvas.Children.Add(skillTipTrack);
             OverlayCanvas.Children.Add(skillTrack);
             OverlayCanvas.Children.Add(burstTrack);
+            OverlayCanvas.Children.Add(burstTipTrack);
             OverlayCanvas.Children.Add(stripWarningDot);
 
             _slotVisuals[slot] = new SlotVisualGroup
@@ -370,8 +488,12 @@ public partial class OverlayWindow : Window
                 BoxWarningDot = boxWarningDot,
                 SkillTrack = skillTrack,
                 SkillFill = skillFill,
+                SkillTipTrack = skillTipTrack,
+                SkillTipFill = skillTipFill,
                 BurstTrack = burstTrack,
                 BurstFill = burstFill,
+                BurstTipTrack = burstTipTrack,
+                BurstTipFill = burstTipFill,
                 StripWarningDot = stripWarningDot
             };
         }
@@ -382,7 +504,9 @@ public partial class OverlayWindow : Window
         group.WhiteBoxBorder.Visibility = Visibility.Collapsed;
         group.BoxWarningDot.Visibility = Visibility.Collapsed;
         group.SkillTrack.Visibility = Visibility.Collapsed;
+        group.SkillTipTrack.Visibility = Visibility.Collapsed;
         group.BurstTrack.Visibility = Visibility.Collapsed;
+        group.BurstTipTrack.Visibility = Visibility.Collapsed;
         group.StripWarningDot.Visibility = Visibility.Collapsed;
     }
 

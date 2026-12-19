@@ -3,6 +3,14 @@ using GenshinOverlay.Core.Models;
 
 namespace GenshinOverlay.Core.Overlay;
 
+public enum DurationTipState
+{
+    None,
+    Active,
+    ReadyInactive,
+    CooldownInactive
+}
+
 public readonly record struct DipRect(double Left, double Top, double Width, double Height)
 {
     public double Right => Left + Width;
@@ -23,7 +31,15 @@ public sealed record OverlaySlotRenderState(
     bool IsSkillReady,
     double SkillCooldownFraction,
     bool IsBurstReady,
-    double BurstCooldownFraction);
+    double BurstCooldownFraction,
+    bool HasSkillDurationTip = false,
+    DipRect SkillDurationTipRect = default,
+    DurationTipState SkillTipState = DurationTipState.None,
+    double SkillDurationFraction = 0.0,
+    bool HasBurstDurationTip = false,
+    DipRect BurstDurationTipRect = default,
+    DurationTipState BurstTipState = DurationTipState.None,
+    double BurstDurationFraction = 0.0);
 
 public sealed record OverlayFramePlan(
     bool ShouldShowWindow,

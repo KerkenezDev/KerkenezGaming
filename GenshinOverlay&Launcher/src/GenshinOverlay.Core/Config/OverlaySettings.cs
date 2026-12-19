@@ -15,6 +15,7 @@ public sealed partial class OverlaySettings
     public const string DefaultBoxTextColorHex = "#3B4255";
     public const string DefaultReadyColorHex = "#22C55E";
     public const string DefaultCooldownColorHex = "#EF4444";
+    public const string DefaultDurationInactiveColorHex = "#FACC15";
     public const string DefaultFontFamily = "Segoe UI";
 
     public bool Enabled { get; set; } = true;
@@ -31,6 +32,7 @@ public sealed partial class OverlaySettings
     public string BoxTextColorHex { get; set; } = DefaultBoxTextColorHex;
     public string ReadyColorHex { get; set; } = DefaultReadyColorHex;
     public string CooldownColorHex { get; set; } = DefaultCooldownColorHex;
+    public string DurationInactiveColorHex { get; set; } = DefaultDurationInactiveColorHex;
     public string FontFamily { get; set; } = DefaultFontFamily;
 
     public void Normalize()
@@ -50,6 +52,7 @@ public sealed partial class OverlaySettings
         BoxTextColorHex = NormalizeHexColor(BoxTextColorHex, DefaultBoxTextColorHex);
         ReadyColorHex = NormalizeHexColor(ReadyColorHex, DefaultReadyColorHex);
         CooldownColorHex = NormalizeHexColor(CooldownColorHex, DefaultCooldownColorHex);
+        DurationInactiveColorHex = NormalizeHexColor(DurationInactiveColorHex, DefaultDurationInactiveColorHex);
         FontFamily = string.IsNullOrWhiteSpace(FontFamily) ? DefaultFontFamily : FontFamily.Trim();
     }
 
@@ -66,6 +69,7 @@ public sealed partial class OverlaySettings
         BoxTextColorHex = DefaultBoxTextColorHex;
         ReadyColorHex = DefaultReadyColorHex;
         CooldownColorHex = DefaultCooldownColorHex;
+        DurationInactiveColorHex = DefaultDurationInactiveColorHex;
         FontFamily = DefaultFontFamily;
     }
 

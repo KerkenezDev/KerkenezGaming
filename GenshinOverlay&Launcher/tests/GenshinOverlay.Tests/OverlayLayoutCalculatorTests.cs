@@ -142,6 +142,99 @@ public class OverlayLayoutCalculatorTests
         Assert.Equal(OverlaySettings.DefaultFontFamily, s.FontFamily);
     }
 
+    [Fact]
+    public void BuildFrame_OnlySkillDurationEnabled_SplitsEWithTop20PercentTip_AndKeepsQSingle()
+    {
+        var hud = CreateSampleHud(visible: true);
+        var slots = new Dictionary<PartySlotIndex, SlotTimerSnapshot>
+        {
+            [PartySlotIndex.Slot1] = new(
+                PartySlotIndex.Slot1, "c1", "Furina", false, 0, 1, false, true, 10.0, 20.0, true, 0, 0,
+                ItemTimerPhase.Disabled, null, 0, 0, WhiteBoxTimerReadout.Idle,
+                HasSkillDuration: true, IsSkillDurationActive: true, SkillDurationRemainingSeconds: 20.0, SkillDurationTotalSeconds: 30.0)
+        };
+
+        var plan = OverlayLayoutCalculator.BuildFrame(
+            hud,
+            new CombatEngineSnapshot(PartySlotIndex.Slot1, slots),
+            new OverlaySettings(),
+            1.0,
+            1.0);
+
+        var s1 = plan.Slots[PartySlotIndex.Slot1];
+        Assert.True(s1.HasSkillDurationTip);
+        Assert.Equal(DurationTipState.Active, s1.SkillTipState);
+        Assert.Equal(s1.WhiteBoxRect.Top, s1.SkillDurationTipRect.Top, 2);
+        Assert.Equal(s1.WhiteBoxRect.Height * 0.20, s1.SkillDurationTipRect.Height, 2);
+        Assert.True(s1.SkillStripRect.Top > s1.SkillDurationTipRect.Bottom);
+        Assert.Equal(2.0 / 3.0, s1.SkillDurationFraction, 3);
+
+        // Q has no duration -> stays single piece!
+        Assert.False(s1.HasBurstDurationTip);
+        Assert.Equal(DurationTipState.None, s1.BurstTipState);
+    }
+
+    [Fact]
+    public void BuildFrame_OnlyBurstDurationEnabled_SplitsQWithBottom20PercentTip_AndKeepsESingle()
+    {
+        var hud = CreateSampleHud(visible: true);
+        var slots = new Dictionary<PartySlotIndex, SlotTimerSnapshot>
+        {
+            [PartySlotIndex.Slot1] = new(
+                PartySlotIndex.Slot1, "c1", "Bennett", false, 1, 1, true, false, 0, 0, false, 5.0, 15.0,
+                ItemTimerPhase.Disabled, null, 0, 0, WhiteBoxTimerReadout.Idle,
+                HasBurstDuration: true, IsBurstDurationActive: true, BurstDurationRemainingSeconds: 6.0, BurstDurationTotalSeconds: 12.0)
+        };
+
+        var plan = OverlayLayoutCalculator.BuildFrame(
+            hud,
+            new CombatEngineSnapshot(PartySlotIndex.Slot1, slots),
+            new OverlaySettings(),
+            1.0,
+            1.0);
+
+        var s1 = plan.Slots[PartySlotIndex.Slot1];
+        Assert.False(s1.HasSkillDurationTip);
+        Assert.True(s1.HasBurstDurationTip);
+        Assert.Equal(DurationTipState.Active, s1.BurstTipState);
+        Assert.Equal(s1.WhiteBoxRect.Bottom, s1.BurstDurationTipRect.Bottom, 2);
+        Assert.Equal(s1.WhiteBoxRect.Height * 0.20, s1.BurstDurationTipRect.Height, 2);
+        Assert.True(s1.BurstDurationTipRect.Top > s1.BurstStripRect.Bottom);
+        Assert.Equal(0.5, s1.BurstDurationFraction, 3);
+    }
+
+    [Theory]
+    [InlineData(false, true, DurationTipState.Active)]           // On CD + Active -> Green tip + Red body
+    [InlineData(true, true, DurationTipState.Active)]            // Ready + Active -> Green tip + Green body
+    [InlineData(true, false, DurationTipState.ReadyInactive)]    // Ready + Inactive -> Yellow tip + Green body
+    [InlineData(false, false, DurationTipState.CooldownInactive)]// On CD + Inactive -> Red tip + Red body
+    public void BuildFrame_DurationTipStates_MatchAll4Combinations(
+        bool isCooldownReady, bool isDurationActive, DurationTipState expected)
+    {
+        var hud = CreateSampleHud(visible: true);
+        var slots = new Dictionary<PartySlotIndex, SlotTimerSnapshot>
+        {
+            [PartySlotIndex.Slot1] = new(
+                PartySlotIndex.Slot1, "c1", "Test", false,
+                isCooldownReady ? 1 : 0, 1, isCooldownReady, !isCooldownReady,
+                isCooldownReady ? 0 : 10, 20, true, 0, 0,
+                ItemTimerPhase.Disabled, null, 0, 0, WhiteBoxTimerReadout.Idle,
+                HasSkillDuration: true,
+                IsSkillDurationActive: isDurationActive,
+                SkillDurationRemainingSeconds: isDurationActive ? 5 : 0,
+                SkillDurationTotalSeconds: isDurationActive ? 10 : 0)
+        };
+
+        var plan = OverlayLayoutCalculator.BuildFrame(
+            hud,
+            new CombatEngineSnapshot(PartySlotIndex.Slot1, slots),
+            new OverlaySettings(),
+            1.0,
+            1.0);
+
+        Assert.Equal(expected, plan.Slots[PartySlotIndex.Slot1].SkillTipState);
+    }
+
     private static HudDetectionResult CreateSampleHud(bool visible, bool isPartial = false)
     {
         var client = new ScreenRect(0, 0, 2560, 1600);

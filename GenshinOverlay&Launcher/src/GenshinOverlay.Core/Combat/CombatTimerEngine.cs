@@ -134,7 +134,8 @@ public sealed class CombatTimerEngine
             _skillKeyHeld = true;
             if (!profile.HasHoldSkill)
             {
-                slotState.TriggerSkill(profile.TapSkillCooldownSeconds);
+                var dur = profile.HasSkillDuration ? profile.SkillDurationSeconds : 0.0;
+                slotState.TriggerSkill(profile.TapSkillCooldownSeconds, dur);
                 _skillKeyDownSlot = null;
             }
             else
@@ -181,10 +182,16 @@ public sealed class CombatTimerEngine
         }
 
         var heldSeconds = Math.Max(0.0, (now - downAt).TotalSeconds);
-        var cooldown = heldSeconds >= profile.HoldThresholdSeconds
+        var isHold = heldSeconds >= profile.HoldThresholdSeconds;
+        var cooldown = isHold
             ? profile.HoldSkillCooldownSeconds
             : profile.TapSkillCooldownSeconds;
-        slotState.TriggerSkill(cooldown);
+        var duration = !profile.HasSkillDuration
+            ? 0.0
+            : isHold && profile.HoldSkillDurationSeconds > 0.0
+                ? profile.HoldSkillDurationSeconds
+                : profile.SkillDurationSeconds;
+        slotState.TriggerSkill(cooldown, duration);
     }
 
     public void Tick(TimeSpan now) => AdvanceClock(now);

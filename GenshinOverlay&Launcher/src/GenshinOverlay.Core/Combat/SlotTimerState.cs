@@ -18,6 +18,11 @@ internal sealed class SlotTimerState
     public double BurstRemaining { get; private set; }
     public double BurstTotal { get; private set; }
 
+    public double SkillDurationRemaining { get; private set; }
+    public double SkillDurationTotal { get; private set; }
+    public double BurstDurationRemaining { get; private set; }
+    public double BurstDurationTotal { get; private set; }
+
     public ItemTimerPhase ItemPhase { get; private set; } = ItemTimerPhase.Disabled;
     public double ItemRemaining { get; private set; }
     public double ItemTotal { get; private set; }
@@ -41,6 +46,10 @@ internal sealed class SlotTimerState
 
         BurstRemaining = 0.0;
         BurstTotal = 0.0;
+        SkillDurationRemaining = 0.0;
+        SkillDurationTotal = 0.0;
+        BurstDurationRemaining = 0.0;
+        BurstDurationTotal = 0.0;
 
         if (Profile?.ItemTimer.Enabled == true)
         {
@@ -56,35 +65,58 @@ internal sealed class SlotTimerState
         }
     }
 
-    public void TriggerSkill(double cooldownSeconds)
+    public void TriggerSkill(double cooldownSeconds, double durationSeconds = 0.0)
     {
-        if (Profile is null || cooldownSeconds <= Epsilon || CurrentCharges <= 0)
+        if (Profile is null)
         {
             return;
         }
 
-        CurrentCharges--;
-
-        if (!IsSkillRecharging)
+        if (cooldownSeconds > Epsilon && CurrentCharges <= 0)
         {
-            RechargeRemaining = cooldownSeconds;
-            RechargeTotal = cooldownSeconds;
+            return;
         }
-        else
+
+        if (cooldownSeconds > Epsilon)
         {
-            _pendingRecharges.Enqueue(cooldownSeconds);
+            CurrentCharges--;
+
+            if (!IsSkillRecharging)
+            {
+                RechargeRemaining = cooldownSeconds;
+                RechargeTotal = cooldownSeconds;
+            }
+            else
+            {
+                _pendingRecharges.Enqueue(cooldownSeconds);
+            }
+        }
+
+        if (durationSeconds > Epsilon)
+        {
+            SkillDurationRemaining = durationSeconds;
+            SkillDurationTotal = durationSeconds;
         }
     }
 
     public void TriggerBurst()
     {
-        if (Profile is null || Profile.BurstCooldownSeconds <= Epsilon || BurstRemaining > Epsilon)
+        if (Profile is null || BurstRemaining > Epsilon)
         {
             return;
         }
 
-        BurstRemaining = Profile.BurstCooldownSeconds;
-        BurstTotal = Profile.BurstCooldownSeconds;
+        if (Profile.BurstCooldownSeconds > Epsilon)
+        {
+            BurstRemaining = Profile.BurstCooldownSeconds;
+            BurstTotal = Profile.BurstCooldownSeconds;
+        }
+
+        if (Profile.HasBurstDuration && Profile.BurstDurationSeconds > Epsilon)
+        {
+            BurstDurationRemaining = Profile.BurstDurationSeconds;
+            BurstDurationTotal = Profile.BurstDurationSeconds;
+        }
     }
 
     public void OnSwapIn()
@@ -148,6 +180,8 @@ internal sealed class SlotTimerState
 
         AdvanceSkillRecharge(deltaSeconds);
         AdvanceBurst(deltaSeconds);
+        AdvanceSkillDuration(deltaSeconds);
+        AdvanceBurstDuration(deltaSeconds);
         AdvanceItem(deltaSeconds);
     }
 
@@ -155,6 +189,12 @@ internal sealed class SlotTimerState
     {
         var skillRecharging = IsSkillRecharging;
         var whiteBox = ResolveWhiteBox(skillRecharging);
+        var hasSkillDur = Profile?.HasSkillDuration == true &&
+                          (Profile.SkillDurationSeconds > Epsilon ||
+                           (Profile.HasHoldSkill && Profile.HoldSkillDurationSeconds > Epsilon));
+        var hasBurstDur = Profile?.HasBurstDuration == true && Profile.BurstDurationSeconds > Epsilon;
+        var skillDurActive = SkillDurationRemaining > Epsilon;
+        var burstDurActive = BurstDurationRemaining > Epsilon;
 
         return new SlotTimerSnapshot(
             Slot: slot,
@@ -176,7 +216,15 @@ internal sealed class SlotTimerState
                 : null,
             ItemRemainingSeconds: ItemRemaining > Epsilon ? ItemRemaining : 0.0,
             ItemTotalSeconds: ItemRemaining > Epsilon ? ItemTotal : 0.0,
-            WhiteBox: whiteBox);
+            WhiteBox: whiteBox,
+            HasSkillDuration: hasSkillDur,
+            IsSkillDurationActive: skillDurActive,
+            SkillDurationRemainingSeconds: skillDurActive ? SkillDurationRemaining : 0.0,
+            SkillDurationTotalSeconds: skillDurActive ? SkillDurationTotal : 0.0,
+            HasBurstDuration: hasBurstDur,
+            IsBurstDurationActive: burstDurActive,
+            BurstDurationRemainingSeconds: burstDurActive ? BurstDurationRemaining : 0.0,
+            BurstDurationTotalSeconds: burstDurActive ? BurstDurationTotal : 0.0);
     }
 
     private void AdvanceSkillRecharge(double deltaSeconds)
@@ -228,6 +276,40 @@ internal sealed class SlotTimerState
         {
             BurstRemaining = 0.0;
             BurstTotal = 0.0;
+        }
+    }
+
+    private void AdvanceSkillDuration(double deltaSeconds)
+    {
+        if (SkillDurationRemaining <= Epsilon)
+        {
+            SkillDurationRemaining = 0.0;
+            SkillDurationTotal = 0.0;
+            return;
+        }
+
+        SkillDurationRemaining -= deltaSeconds;
+        if (SkillDurationRemaining <= Epsilon)
+        {
+            SkillDurationRemaining = 0.0;
+            SkillDurationTotal = 0.0;
+        }
+    }
+
+    private void AdvanceBurstDuration(double deltaSeconds)
+    {
+        if (BurstDurationRemaining <= Epsilon)
+        {
+            BurstDurationRemaining = 0.0;
+            BurstDurationTotal = 0.0;
+            return;
+        }
+
+        BurstDurationRemaining -= deltaSeconds;
+        if (BurstDurationRemaining <= Epsilon)
+        {
+            BurstDurationRemaining = 0.0;
+            BurstDurationTotal = 0.0;
         }
     }
 

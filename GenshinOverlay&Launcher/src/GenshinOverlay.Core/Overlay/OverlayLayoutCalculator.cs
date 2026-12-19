@@ -9,6 +9,8 @@ namespace GenshinOverlay.Core.Overlay;
 public static class OverlayLayoutCalculator
 {
     private const double StripPieceGapDip = 1.5;
+    private const double TipSubGapDip = 1.0;
+    private const double DurationTipHeightFraction = 0.20;
 
     public static OverlayFramePlan BuildFrame(
         HudDetectionResult hud,
@@ -64,7 +66,7 @@ public static class OverlayLayoutCalculator
                 : string.Empty;
             var whiteBoxVisual = showWhiteBox ? timer!.WhiteBox.VisualState : TimerVisualState.Idle;
 
-            // Right-side 2-piece strip: Top = E, Bottom = Q
+            // Right-side 2-piece strip: Top half = E, Bottom half = Q
             var stripWidthPx = settings.StripWidthPx > 0
                 ? settings.StripWidthPx
                 : Math.Max(6.0, Math.Round(screenBox.Width * 0.22));
@@ -78,10 +80,8 @@ public static class OverlayLayoutCalculator
 
             var stripLeftDip = stripLeftPx / sx;
             var stripWidthDip = stripWidthPx / sx;
-            var pieceHeightDip = Math.Max(2.0, (boxH - StripPieceGapDip) / 2.0);
-
-            var skillStripRect = new DipRect(stripLeftDip, boxTop, stripWidthDip, pieceHeightDip);
-            var burstStripRect = new DipRect(stripLeftDip, boxTop + pieceHeightDip + StripPieceGapDip, stripWidthDip, pieceHeightDip);
+            var halfHeightDip = Math.Max(4.0, (boxH - StripPieceGapDip) / 2.0);
+            var tipHeightDip = Math.Max(2.0, boxH * DurationTipHeightFraction);
 
             var isSkillReady = timer?.IsSkillReady ?? true;
             var skillCdFraction = timer is { IsSkillRecharging: true, SkillTotalSeconds: > 0 }
@@ -92,6 +92,51 @@ public static class OverlayLayoutCalculator
             var burstCdFraction = timer is { IsBurstReady: false, BurstTotalSeconds: > 0 }
                 ? Math.Clamp(timer.BurstRemainingSeconds / timer.BurstTotalSeconds, 0.0, 1.0)
                 : 0.0;
+
+            // Top half (E): optional outer top 20% duration tip
+            DipRect skillStripRect;
+            var hasSkillTip = timer?.HasSkillDuration == true;
+            DipRect skillTipRect = default;
+            var skillTipState = DurationTipState.None;
+            var skillDurFraction = 0.0;
+
+            if (hasSkillTip && timer is not null)
+            {
+                skillTipRect = new DipRect(stripLeftDip, boxTop, stripWidthDip, tipHeightDip);
+                var bodyH = Math.Max(2.0, halfHeightDip - tipHeightDip - TipSubGapDip);
+                skillStripRect = new DipRect(stripLeftDip, boxTop + tipHeightDip + TipSubGapDip, stripWidthDip, bodyH);
+                skillTipState = ResolveTipState(timer.IsSkillDurationActive, isSkillReady);
+                skillDurFraction = timer.IsSkillDurationActive && timer.SkillDurationTotalSeconds > 0
+                    ? Math.Clamp(timer.SkillDurationRemainingSeconds / timer.SkillDurationTotalSeconds, 0.0, 1.0)
+                    : 0.0;
+            }
+            else
+            {
+                skillStripRect = new DipRect(stripLeftDip, boxTop, stripWidthDip, halfHeightDip);
+            }
+
+            // Bottom half (Q): optional outer bottom 20% duration tip
+            var qTop = boxTop + halfHeightDip + StripPieceGapDip;
+            DipRect burstStripRect;
+            var hasBurstTip = timer?.HasBurstDuration == true;
+            DipRect burstTipRect = default;
+            var burstTipState = DurationTipState.None;
+            var burstDurFraction = 0.0;
+
+            if (hasBurstTip && timer is not null)
+            {
+                var bodyH = Math.Max(2.0, halfHeightDip - tipHeightDip - TipSubGapDip);
+                burstStripRect = new DipRect(stripLeftDip, qTop, stripWidthDip, bodyH);
+                burstTipRect = new DipRect(stripLeftDip, qTop + bodyH + TipSubGapDip, stripWidthDip, tipHeightDip);
+                burstTipState = ResolveTipState(timer.IsBurstDurationActive, isBurstReady);
+                burstDurFraction = timer.IsBurstDurationActive && timer.BurstDurationTotalSeconds > 0
+                    ? Math.Clamp(timer.BurstDurationRemainingSeconds / timer.BurstDurationTotalSeconds, 0.0, 1.0)
+                    : 0.0;
+            }
+            else
+            {
+                burstStripRect = new DipRect(stripLeftDip, qTop, stripWidthDip, halfHeightDip);
+            }
 
             slots[slot] = new OverlaySlotRenderState(
                 Slot: slot,
@@ -106,7 +151,15 @@ public static class OverlayLayoutCalculator
                 IsSkillReady: isSkillReady,
                 SkillCooldownFraction: skillCdFraction,
                 IsBurstReady: isBurstReady,
-                BurstCooldownFraction: burstCdFraction);
+                BurstCooldownFraction: burstCdFraction,
+                HasSkillDurationTip: hasSkillTip,
+                SkillDurationTipRect: skillTipRect,
+                SkillTipState: skillTipState,
+                SkillDurationFraction: skillDurFraction,
+                HasBurstDurationTip: hasBurstTip,
+                BurstDurationTipRect: burstTipRect,
+                BurstTipState: burstTipState,
+                BurstDurationFraction: burstDurFraction);
         }
 
         if (slots.Count == 0)
@@ -119,6 +172,16 @@ public static class OverlayLayoutCalculator
             WindowDipRect: windowDip,
             Opacity: Math.Clamp(settings.Opacity, 0.20, 1.00),
             Slots: slots);
+    }
+
+    private static DurationTipState ResolveTipState(bool isDurationActive, bool isCooldownReady)
+    {
+        if (isDurationActive)
+        {
+            return DurationTipState.Active;
+        }
+
+        return isCooldownReady ? DurationTipState.ReadyInactive : DurationTipState.CooldownInactive;
     }
 
     public static string FormatCountdown(double remainingSeconds, bool showDecimals)

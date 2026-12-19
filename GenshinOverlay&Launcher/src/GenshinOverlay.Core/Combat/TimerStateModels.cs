@@ -56,7 +56,15 @@ public sealed record SlotTimerSnapshot(
     string? ItemName,
     double ItemRemainingSeconds,
     double ItemTotalSeconds,
-    WhiteBoxTimerReadout WhiteBox);
+    WhiteBoxTimerReadout WhiteBox,
+    bool HasSkillDuration = false,
+    bool IsSkillDurationActive = false,
+    double SkillDurationRemainingSeconds = 0.0,
+    double SkillDurationTotalSeconds = 0.0,
+    bool HasBurstDuration = false,
+    bool IsBurstDurationActive = false,
+    double BurstDurationRemainingSeconds = 0.0,
+    double BurstDurationTotalSeconds = 0.0);
 
 public sealed record CombatEngineSnapshot(
     PartySlotIndex? ActiveSlot,

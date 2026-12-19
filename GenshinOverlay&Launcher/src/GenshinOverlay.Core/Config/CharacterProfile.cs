@@ -113,11 +113,16 @@ public sealed class CharacterProfile
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = string.Empty;
     public double TapSkillCooldownSeconds { get; set; } = 10.0;
+    public bool HasSkillDuration { get; set; }
+    public double SkillDurationSeconds { get; set; }
     public bool HasHoldSkill { get; set; }
     public double HoldSkillCooldownSeconds { get; set; } = 15.0;
+    public double HoldSkillDurationSeconds { get; set; }
     public double HoldThresholdSeconds { get; set; } = 0.45;
     public int SkillMaxCharges { get; set; } = 1;
     public double BurstCooldownSeconds { get; set; } = 15.0;
+    public bool HasBurstDuration { get; set; }
+    public double BurstDurationSeconds { get; set; }
     public ItemPassiveTimerConfig ItemTimer { get; set; } = new();
     public WhiteBoxDisplayPreference WhiteBoxDisplay { get; set; } = new();
 
@@ -126,11 +131,16 @@ public sealed class CharacterProfile
         Id = newId ?? Id,
         Name = newName ?? Name,
         TapSkillCooldownSeconds = TapSkillCooldownSeconds,
+        HasSkillDuration = HasSkillDuration,
+        SkillDurationSeconds = SkillDurationSeconds,
         HasHoldSkill = HasHoldSkill,
         HoldSkillCooldownSeconds = HoldSkillCooldownSeconds,
+        HoldSkillDurationSeconds = HoldSkillDurationSeconds,
         HoldThresholdSeconds = HoldThresholdSeconds,
         SkillMaxCharges = SkillMaxCharges,
         BurstCooldownSeconds = BurstCooldownSeconds,
+        HasBurstDuration = HasBurstDuration,
+        BurstDurationSeconds = BurstDurationSeconds,
         ItemTimer = (ItemTimer ?? new ItemPassiveTimerConfig()).Clone(),
         WhiteBoxDisplay = (WhiteBoxDisplay ?? new WhiteBoxDisplayPreference()).Clone()
     };
@@ -144,12 +154,15 @@ public sealed class CharacterProfile
 
         Name = Name?.Trim() ?? string.Empty;
         TapSkillCooldownSeconds = ClampNonNegative(TapSkillCooldownSeconds, 10.0);
+        SkillDurationSeconds = ClampNonNegative(SkillDurationSeconds, 0.0);
         HoldSkillCooldownSeconds = ClampNonNegative(HoldSkillCooldownSeconds, 15.0);
+        HoldSkillDurationSeconds = ClampNonNegative(HoldSkillDurationSeconds, 0.0);
         HoldThresholdSeconds = double.IsFinite(HoldThresholdSeconds)
             ? Math.Max(0.05, HoldThresholdSeconds)
             : 0.45;
         SkillMaxCharges = Math.Max(1, SkillMaxCharges);
         BurstCooldownSeconds = ClampNonNegative(BurstCooldownSeconds, 15.0);
+        BurstDurationSeconds = ClampNonNegative(BurstDurationSeconds, 0.0);
 
         ItemTimer ??= new ItemPassiveTimerConfig();
         ItemTimer.Normalize();

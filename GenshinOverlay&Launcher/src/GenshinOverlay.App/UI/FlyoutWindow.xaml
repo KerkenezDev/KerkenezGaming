@@ -460,8 +460,43 @@
                                     </StackPanel>
                                 </Grid>
 
+                                <CheckBox x:Name="CharHasSkillDurationCheckBox"
+                                          Content="Continuous E duration (top 20% bar tip)"
+                                          Style="{StaticResource KerkenezToggleSwitchStyle}"
+                                          Margin="0,0,0,7"
+                                          Checked="OnCharEditorToggleChanged"
+                                          Unchecked="OnCharEditorToggleChanged" />
+
+                                <Grid x:Name="CharSkillDurationPanel" Visibility="Collapsed" Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Tap E Duration (s)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                        <TextBox x:Name="CharSkillDurationTextBox" Style="{StaticResource KerkenezTextBoxStyle}" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="CharHoldSkillDurationStack" Grid.Column="2" Visibility="Collapsed">
+                                        <TextBlock Text="Hold E Dur (s, 0=same)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                        <TextBox x:Name="CharHoldSkillDurationTextBox" Style="{StaticResource KerkenezTextBoxStyle}" />
+                                    </StackPanel>
+                                </Grid>
+
                                 <TextBlock Text="Q Burst Cooldown (s)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
-                                <TextBox x:Name="CharQCdTextBox" Style="{StaticResource KerkenezTextBoxStyle}" Margin="0,0,0,10" />
+                                <TextBox x:Name="CharQCdTextBox" Style="{StaticResource KerkenezTextBoxStyle}" Margin="0,0,0,7" />
+
+                                <CheckBox x:Name="CharHasBurstDurationCheckBox"
+                                          Content="Continuous Q duration (bottom 20% bar tip)"
+                                          Style="{StaticResource KerkenezToggleSwitchStyle}"
+                                          Margin="0,0,0,7"
+                                          Checked="OnCharEditorToggleChanged"
+                                          Unchecked="OnCharEditorToggleChanged" />
+
+                                <StackPanel x:Name="CharBurstDurationPanel" Visibility="Collapsed" Margin="0,0,0,10">
+                                    <TextBlock Text="Q Duration (s)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                    <TextBox x:Name="CharBurstDurationTextBox" Style="{StaticResource KerkenezTextBoxStyle}" />
+                                </StackPanel>
 
                                 <Border Height="1" Background="{StaticResource SubtleBorderBrush}" Margin="0,0,0,9" />
 
@@ -771,6 +806,9 @@
                                         <TextBox x:Name="OverlayCooldownColorTextBox" Style="{StaticResource KerkenezTextBoxStyle}" TextChanged="OnOverlayTextChanged" />
                                     </StackPanel>
                                 </UniformGrid>
+
+                                <TextBlock Text="Inactive Duration Tip Hex (Yellow when Ready)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="10.5" Margin="0,0,0,2" />
+                                <TextBox x:Name="OverlayDurationInactiveColorTextBox" Style="{StaticResource KerkenezTextBoxStyle}" Margin="0,0,0,9" TextChanged="OnOverlayTextChanged" />
 
                                 <StackPanel Orientation="Horizontal">
                                     <Button Content="Preview Overlay (5s)"

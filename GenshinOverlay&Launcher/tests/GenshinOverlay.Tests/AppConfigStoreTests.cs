@@ -45,16 +45,23 @@ public class AppConfigStoreTests : IDisposable
         {
             Name = "Kazuha",
             TapSkillCooldownSeconds = 6,
+            HasSkillDuration = true,
+            SkillDurationSeconds = 8,
             HasHoldSkill = true,
             HoldSkillCooldownSeconds = 9,
+            HoldSkillDurationSeconds = 12,
             HoldThresholdSeconds = 0.4,
             SkillMaxCharges = 1,
             BurstCooldownSeconds = 15,
+            HasBurstDuration = true,
+            BurstDurationSeconds = 8,
             WhiteBoxDisplay = new WhiteBoxDisplayPreference
             {
                 Mode = WhiteBoxDisplayMode.SkillEOnly
             }
         });
+
+        config.Overlay.DurationInactiveColorHex = "#FFD54F";
 
         var team1 = roster.CreateTeam("Team A", [neuv.Id, kazuha.Id, null, null]);
         var team2 = roster.CreateTeam("Team B", [kazuha.Id, null, null, null]);
@@ -70,6 +77,12 @@ public class AppConfigStoreTests : IDisposable
         Assert.Equal("Sacrificial Jade", loaded.Characters[0].ItemTimer.Name);
         Assert.True(loaded.Characters[1].HasHoldSkill);
         Assert.Equal(9, loaded.Characters[1].HoldSkillCooldownSeconds);
+        Assert.True(loaded.Characters[1].HasSkillDuration);
+        Assert.Equal(8, loaded.Characters[1].SkillDurationSeconds);
+        Assert.Equal(12, loaded.Characters[1].HoldSkillDurationSeconds);
+        Assert.True(loaded.Characters[1].HasBurstDuration);
+        Assert.Equal(8, loaded.Characters[1].BurstDurationSeconds);
+        Assert.Equal("#FFD54F", loaded.Overlay.DurationInactiveColorHex);
         Assert.Equal(WhiteBoxDisplayMode.SkillEOnly, loaded.Characters[1].WhiteBoxDisplay.Mode);
         Assert.Equal(team2.Id, loaded.ActiveTeamId);
         Assert.Equal(team1.Id, loaded.Teams[0].Id);
