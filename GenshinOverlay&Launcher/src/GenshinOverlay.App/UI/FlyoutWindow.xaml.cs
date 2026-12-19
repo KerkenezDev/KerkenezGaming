@@ -77,6 +77,9 @@ public partial class FlyoutWindow : Window
     private readonly Func<bool> _isHookActive;
     private readonly Action _resetCombatTimers;
     private readonly Action _exitAction;
+    private readonly bool _isPopout;
+    private readonly Action? _popOutAction;
+    private readonly Action? _onAnyConfigSaved;
     private readonly DispatcherTimer _liveTimerRefresh;
 
     private HwndSource? _hwndSource;
@@ -125,7 +128,10 @@ public partial class FlyoutWindow : Window
         Func<CombatEngineSnapshot> getCombatSnapshot,
         Func<bool> isHookActive,
         Action resetCombatTimers,
-        Action exitAction)
+        Action exitAction,
+        bool isPopout = false,
+        Action? popOutAction = null,
+        Action? onAnyConfigSaved = null)
     {
         InitializeComponent();
 
@@ -150,6 +156,11 @@ public partial class FlyoutWindow : Window
         _isHookActive = isHookActive;
         _resetCombatTimers = resetCombatTimers;
         _exitAction = exitAction;
+        _isPopout = isPopout;
+        _popOutAction = popOutAction;
+        _onAnyConfigSaved = onAnyConfigSaved;
+
+        ConfigureWindowChromeMode();
 
         _liveTimerRefresh = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -171,8 +182,72 @@ public partial class FlyoutWindow : Window
 
         SourceInitialized += OnWindowSourceInitialized;
         Closed += OnWindowClosed;
-        Deactivated += OnWindowDeactivated;
         PreviewKeyDown += OnWindowPreviewKeyDown;
+
+        if (_isPopout)
+        {
+            Loaded += (_, _) =>
+            {
+                RefreshLiveTimersPanel();
+                _liveTimerRefresh.Start();
+            };
+        }
+        else
+        {
+            Deactivated += OnWindowDeactivated;
+        }
+    }
+
+    private void ConfigureWindowChromeMode()
+    {
+        Topmost = true;
+        if (_isPopout)
+        {
+            WindowStyle = WindowStyle.SingleBorderWindow;
+            AllowsTransparency = false;
+            Background = (Brush)FindResource("WindowBaseBgBrush");
+            ShowInTaskbar = true;
+            ResizeMode = ResizeMode.CanResize;
+            MinWidth = 420;
+            MinHeight = 520;
+            Width = 456;
+            Height = 640;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+            RootCard.Margin = new Thickness(0);
+            RootCard.CornerRadius = new CornerRadius(0);
+            RootCard.BorderThickness = new Thickness(0);
+            RootCard.Effect = null;
+
+            PopOutButton.Visibility = Visibility.Collapsed;
+            FooterActionButton.Content = "Close";
+        }
+        else
+        {
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ShowInTaskbar = false;
+            ResizeMode = ResizeMode.NoResize;
+
+            PopOutButton.Visibility = Visibility.Visible;
+            FooterActionButton.Content = "Exit App";
+        }
+    }
+
+    public void RefreshFromSharedConfig()
+    {
+        _loadingControls = true;
+        try
+        {
+            LoadConfigIntoControls();
+            RefreshRosterUi();
+            RefreshMacroUi();
+        }
+        finally
+        {
+            _loadingControls = false;
+        }
     }
 
     private void OnWindowSourceInitialized(object? sender, EventArgs e)
@@ -182,12 +257,58 @@ public partial class FlyoutWindow : Window
         {
             _hwndSource = HwndSource.FromHwnd(hwnd);
             _hwndSource?.AddHook(WndProc);
+
+            if (_isPopout)
+            {
+                ApplyDarkTitleBar(hwnd);
+            }
+        }
+    }
+
+    private static void ApplyDarkTitleBar(nint hwnd)
+    {
+        try
+        {
+            var dark = 1;
+            if (Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int)) != 0)
+            {
+                _ = Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, ref dark, sizeof(int));
+            }
+
+            // COLORREF is 0x00BBGGRR
+            var captionBgr = 0x00100C0C; // #0C0C10
+            var textBgr = 0x00F9F5F4;    // #F4F5F9
+            var borderBgr = 0x00262220;  // #202226
+
+            _ = Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_CAPTION_COLOR, ref captionBgr, sizeof(int));
+            _ = Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_TEXT_COLOR, ref textBgr, sizeof(int));
+            _ = Win32Interop.DwmSetWindowAttribute(hwnd, Win32Interop.DWMWA_BORDER_COLOR, ref borderBgr, sizeof(int));
+        }
+        catch
+        {
+            // Ignore on older Windows builds.
         }
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         _liveTimerRefresh.Stop();
+
+        if (_capturingHotkey)
+        {
+            StopHotkeyCapture();
+            _ = _applyHotkeyAction(_config.FlyoutHotkey);
+        }
+
+        if (_capturingRedetectHotkey)
+        {
+            StopRedetectHotkeyCapture();
+            _ = _applyRedetectHotkeyAction(_config.RedetectHudHotkey);
+        }
+
+        StopCombatKeybindCapture();
+        StopMacroKeyCaptures();
+
         if (_hwndSource is not null)
         {
             _hwndSource.RemoveHook(WndProc);
@@ -962,6 +1083,7 @@ public partial class FlyoutWindow : Window
         try
         {
             _configStore.Save(_config);
+            _onAnyConfigSaved?.Invoke();
         }
         catch (Exception ex)
         {
@@ -1084,7 +1206,10 @@ public partial class FlyoutWindow : Window
                 return;
             }
 
-            HideFlyout();
+            if (!_isPopout)
+            {
+                HideFlyout();
+            }
         }
     }
 
@@ -2000,7 +2125,23 @@ public partial class FlyoutWindow : Window
         }
     }
 
-    private void OnExitAppClick(object sender, RoutedEventArgs e) => _exitAction();
+    private void OnPopOutButtonClick(object sender, RoutedEventArgs e)
+    {
+        HideFlyout();
+        _popOutAction?.Invoke();
+    }
+
+    private void OnExitAppClick(object sender, RoutedEventArgs e)
+    {
+        if (_isPopout)
+        {
+            Close();
+        }
+        else
+        {
+            _exitAction();
+        }
+    }
 
     // --- Quick Team Switcher & Team Templates ---
 

@@ -4,12 +4,7 @@
         Title="Kerkenez Genshin"
         Width="444"
         Height="610"
-        WindowStyle="None"
-        AllowsTransparency="True"
-        Background="Transparent"
         Topmost="True"
-        ShowInTaskbar="False"
-        ResizeMode="NoResize"
         Focusable="True"
         FontFamily="Segoe UI">
 
@@ -47,6 +42,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <Image Grid.Column="0"
@@ -76,11 +72,27 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <Button x:Name="LaunchHeaderButton"
+                    <Button x:Name="PopOutButton"
                             Grid.Column="2"
+                            Style="{StaticResource GhostIconButtonStyle}"
+                            Width="30"
+                            Height="30"
+                            Margin="6,0,4,0"
+                            ToolTip="Pop out always-on-top window"
+                            VerticalAlignment="Center"
+                            Click="OnPopOutButtonClick">
+                        <Path Data="M 2,4 H 7 V 5.5 H 3.5 V 12.5 H 10.5 V 9 H 12 V 14 H 2 Z M 8,2 H 14 V 8 H 12.5 V 4.56 L 7.53,9.53 L 6.47,8.47 L 11.44,3.5 H 8 Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              Width="13"
+                              Height="13"
+                              Stretch="Uniform" />
+                    </Button>
+
+                    <Button x:Name="LaunchHeaderButton"
+                            Grid.Column="3"
                             Content="Launch Genshin"
                             Style="{StaticResource AccentButtonStyle}"
-                            Margin="8,0,0,0"
+                            Margin="2,0,0,0"
                             Padding="11,6"
                             VerticalAlignment="Center"
                             Click="OnLaunchButtonClick" />
@@ -99,6 +111,7 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0"
@@ -1205,7 +1218,8 @@
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"
                                Margin="0,0,8,0" />
-                    <Button Grid.Column="1"
+                    <Button x:Name="FooterActionButton"
+                            Grid.Column="1"
                             Content="Exit App"
                             Style="{StaticResource FrostedButtonStyle}"
                             Padding="9,4"

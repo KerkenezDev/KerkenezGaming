@@ -48,9 +48,12 @@ internal static class Win32Interop
 
     public const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
 
+    public const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     public const int DWMWA_BORDER_COLOR = 34;
+    public const int DWMWA_CAPTION_COLOR = 35;
+    public const int DWMWA_TEXT_COLOR = 36;
     public const int DWMWCP_ROUND = 2;
 
     public const uint SRCCOPY = 0x00CC0020;

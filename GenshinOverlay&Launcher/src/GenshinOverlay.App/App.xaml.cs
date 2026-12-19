@@ -25,6 +25,11 @@ public partial class App : Application
     private HudDetectionController? _hudController;
     private OverlayRenderController? _overlayController;
     private FlyoutWindow? _flyoutWindow;
+    private FlyoutWindow? _popoutWindow;
+
+    private (bool Success, string? Error) _flyoutHotkeyStatus = (true, null);
+    private (bool Success, string? Error) _redetectHotkeyStatus = (true, null);
+    private bool _syncingSibling;
     private bool _isGameFocused;
     private bool _isFlyoutOpen;
     private bool _isShuttingDown;
@@ -74,48 +79,32 @@ public partial class App : Application
             () => _combatController.GetCurrentSnapshot(),
             Dispatcher);
 
-        _flyoutWindow = new FlyoutWindow(
-            _config,
-            _configStore,
-            GameLauncherService.Launch,
-            hotkey => _trayHost.ApplyHotkey(hotkey),
-            () => _trayHost.UnregisterHotkey(),
-            hotkey => _trayHost.ApplyRedetectHotkey(hotkey),
-            () => _trayHost.UnregisterRedetectHotkey(),
-            () => _hudController.ForceRedetectNow(),
-            () => _hudController.ClearCache(),
-            () => _hudController.CacheEntryCount,
-            () => _overlayController.ApplySettings(),
-            () => _overlayController.StartPreview(TimeSpan.FromSeconds(5)),
-            () => _macroController.SyncSettings(_config.Macros),
-            () => _macroController.StopAll(),
-            () => _macroController.GetRunningMacroIds(),
-            () => _combatController.SyncTeamAndKeybinds(_config),
-            () => _combatController.GetCurrentSnapshot(),
-            () => _combatController.IsHookActive,
-            () => _combatController.ResetTimers(),
-            RequestExit);
-
-        _macroController.RunningMacrosChanged += ids =>
-            Dispatcher.Invoke(() => _flyoutWindow.UpdateRunningMacros(ids));
-
+        _flyoutWindow = CreateWindow(isPopout: false);
         _flyoutWindow.IsVisibleChanged += (_, _) =>
         {
             _isFlyoutOpen = _flyoutWindow.IsVisible;
             UpdateHookGate();
         };
 
+        _macroController.RunningMacrosChanged += ids =>
+            Dispatcher.Invoke(() =>
+            {
+                _flyoutWindow?.UpdateRunningMacros(ids);
+                _popoutWindow?.UpdateRunningMacros(ids);
+            });
+
         _hudController.HudStateChanged += result => Dispatcher.Invoke(() =>
         {
             _overlayController.UpdateHudState(result);
-            _flyoutWindow.UpdateHudDetectionState(result);
+            _flyoutWindow?.UpdateHudDetectionState(result);
+            _popoutWindow?.UpdateHudDetectionState(result);
         });
 
-        var (hotkeyOk, hotkeyErr) = _trayHost.ApplyHotkey(_config.FlyoutHotkey);
-        _flyoutWindow.SetHotkeyStatus(hotkeyOk, hotkeyErr);
+        _flyoutHotkeyStatus = _trayHost.ApplyHotkey(_config.FlyoutHotkey);
+        _flyoutWindow.SetHotkeyStatus(_flyoutHotkeyStatus.Success, _flyoutHotkeyStatus.Error);
 
-        var (redetectOk, redetectErr) = _trayHost.ApplyRedetectHotkey(_config.RedetectHudHotkey);
-        _flyoutWindow.SetRedetectHotkeyStatus(redetectOk, redetectErr);
+        _redetectHotkeyStatus = _trayHost.ApplyRedetectHotkey(_config.RedetectHudHotkey);
+        _flyoutWindow.SetRedetectHotkeyStatus(_redetectHotkeyStatus.Success, _redetectHotkeyStatus.Error);
 
         _trayHost.TrayLeftClicked += (x, y) => Dispatcher.Invoke(() => _flyoutWindow.ToggleFlyout(x, y));
         _trayHost.TrayRightClicked += (x, y) => Dispatcher.Invoke(() => _flyoutWindow.ToggleFlyout(x, y));
@@ -125,6 +114,7 @@ public partial class App : Application
             var res = _hudController.ForceRedetectNow();
             _overlayController.UpdateHudState(res);
             _flyoutWindow.UpdateHudDetectionState(res);
+            _popoutWindow?.UpdateHudDetectionState(res);
         });
 
         SetupShowEventListener();
@@ -148,6 +138,99 @@ public partial class App : Application
         }
     }
 
+    private FlyoutWindow CreateWindow(bool isPopout) =>
+        new(
+            _config!,
+            _configStore!,
+            GameLauncherService.Launch,
+            hotkey =>
+            {
+                _flyoutHotkeyStatus = _trayHost!.ApplyHotkey(hotkey);
+                _flyoutWindow?.SetHotkeyStatus(_flyoutHotkeyStatus.Success, _flyoutHotkeyStatus.Error);
+                _popoutWindow?.SetHotkeyStatus(_flyoutHotkeyStatus.Success, _flyoutHotkeyStatus.Error);
+                return _flyoutHotkeyStatus;
+            },
+            () => _trayHost!.UnregisterHotkey(),
+            hotkey =>
+            {
+                _redetectHotkeyStatus = _trayHost!.ApplyRedetectHotkey(hotkey);
+                _flyoutWindow?.SetRedetectHotkeyStatus(_redetectHotkeyStatus.Success, _redetectHotkeyStatus.Error);
+                _popoutWindow?.SetRedetectHotkeyStatus(_redetectHotkeyStatus.Success, _redetectHotkeyStatus.Error);
+                return _redetectHotkeyStatus;
+            },
+            () => _trayHost!.UnregisterRedetectHotkey(),
+            () => _hudController!.ForceRedetectNow(),
+            () => _hudController!.ClearCache(),
+            () => _hudController!.CacheEntryCount,
+            () => _overlayController!.ApplySettings(),
+            () => _overlayController!.StartPreview(TimeSpan.FromSeconds(5)),
+            () => _macroController!.SyncSettings(_config!.Macros),
+            () => _macroController!.StopAll(),
+            () => _macroController!.GetRunningMacroIds(),
+            () => _combatController!.SyncTeamAndKeybinds(_config!),
+            () => _combatController!.GetCurrentSnapshot(),
+            () => _combatController!.IsHookActive,
+            () => _combatController!.ResetTimers(),
+            RequestExit,
+            isPopout: isPopout,
+            popOutAction: isPopout ? null : OpenOrFocusPopoutWindow,
+            onAnyConfigSaved: () => SyncSiblingWindow(isPopout));
+
+    private void OpenOrFocusPopoutWindow()
+    {
+        if (_popoutWindow is not null)
+        {
+            if (_popoutWindow.WindowState == WindowState.Minimized)
+            {
+                _popoutWindow.WindowState = WindowState.Normal;
+            }
+
+            _popoutWindow.Activate();
+            return;
+        }
+
+        _popoutWindow = CreateWindow(isPopout: true);
+        _popoutWindow.Closed += (_, _) => _popoutWindow = null;
+
+        if (_gameMonitor is not null)
+        {
+            _popoutWindow.UpdateGameState(_gameMonitor.Current);
+        }
+
+        if (_hudController is not null)
+        {
+            _popoutWindow.UpdateHudDetectionState(_hudController.Current);
+        }
+
+        if (_macroController is not null)
+        {
+            _popoutWindow.UpdateRunningMacros(_macroController.GetRunningMacroIds());
+        }
+
+        _popoutWindow.SetHotkeyStatus(_flyoutHotkeyStatus.Success, _flyoutHotkeyStatus.Error);
+        _popoutWindow.SetRedetectHotkeyStatus(_redetectHotkeyStatus.Success, _redetectHotkeyStatus.Error);
+        _popoutWindow.Show();
+    }
+
+    private void SyncSiblingWindow(bool savedFromPopout)
+    {
+        if (_syncingSibling)
+        {
+            return;
+        }
+
+        _syncingSibling = true;
+        try
+        {
+            var target = savedFromPopout ? _flyoutWindow : _popoutWindow;
+            target?.RefreshFromSharedConfig();
+        }
+        finally
+        {
+            _syncingSibling = false;
+        }
+    }
+
     private void UpdateHookGate()
     {
         if (_keyboardHook is not null)
@@ -168,6 +251,7 @@ public partial class App : Application
         _hudController?.UpdateGameSnapshot(snapshot);
         _overlayController?.UpdateGameFocused(snapshot.IsForeground);
         _flyoutWindow?.UpdateGameState(snapshot);
+        _popoutWindow?.UpdateGameState(snapshot);
 
         var tip = snapshot.Status switch
         {
@@ -246,6 +330,7 @@ public partial class App : Application
         _combatController?.Dispose();
         _keyboardHook?.Dispose();
         _trayHost?.Dispose();
+        _popoutWindow?.Close();
         _flyoutWindow?.Close();
 
         if (_instanceMutex is not null)
