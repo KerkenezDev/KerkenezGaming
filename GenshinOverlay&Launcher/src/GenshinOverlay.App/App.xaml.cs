@@ -10,10 +10,15 @@ public partial class App : Application
 {
     private const string SingleInstanceMutexName = @"Local\Kerkenez_GenshinOverlayLauncher_SingleInstance";
     private const string ShowFlyoutEventName = @"Local\Kerkenez_GenshinOverlayLauncher_ShowFlyout";
+    private const string SteamPlayEventName = @"Local\Kerkenez_GenshinOverlayLauncher_SteamPlay";
+
+    internal static bool LaunchedFromSteam { get; set; }
 
     private Mutex? _instanceMutex;
     private EventWaitHandle? _showEvent;
     private RegisteredWaitHandle? _showEventWait;
+    private EventWaitHandle? _steamPlayEvent;
+    private RegisteredWaitHandle? _steamPlayEventWait;
 
     private AppConfigStore? _configStore;
     private AppConfig? _config;
@@ -41,7 +46,7 @@ public partial class App : Application
         _instanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var createdNew);
         if (!createdNew)
         {
-            TrySignalExistingInstance();
+            TrySignalExistingInstance(LaunchedFromSteam ? SteamPlayEventName : ShowFlyoutEventName);
             Shutdown(0);
             return;
         }
@@ -134,7 +139,13 @@ public partial class App : Application
             if (!ok)
             {
                 _flyoutWindow.ShowLaunchFeedback(false, msg);
+                _flyoutWindow.ShowFlyout();
             }
+        }
+        else if (LaunchedFromSteam && !_gameMonitor.Current.IsRunning)
+        {
+            // Give Steam players immediate visual confirmation when auto-launch is off.
+            _flyoutWindow.ShowFlyout();
         }
     }
 
@@ -292,13 +303,53 @@ public partial class App : Application
         {
             // Secondary instance wakeup is best-effort.
         }
+        try
+        {
+            _steamPlayEvent = new EventWaitHandle(false, EventResetMode.AutoReset, SteamPlayEventName);
+            _steamPlayEventWait = ThreadPool.RegisterWaitForSingleObject(
+                _steamPlayEvent,
+                (_, timedOut) =>
+                {
+                    if (!timedOut)
+                    {
+                        Dispatcher.Invoke(HandleSteamPlaySignal);
+                    }
+                },
+                null,
+                Timeout.Infinite,
+                executeOnlyOnce: false);
+        }
+        catch
+        {
+            // Secondary Steam wakeup is best-effort.
+        }
     }
 
-    private static void TrySignalExistingInstance()
+    private void HandleSteamPlaySignal()
+    {
+        if (_config is not null &&
+            _gameMonitor is not null &&
+            !_gameMonitor.Current.IsRunning &&
+            !string.IsNullOrWhiteSpace(_config.Launcher.GameExecutablePath))
+        {
+            var (ok, msg) = GameLauncherService.Launch(_config.Launcher);
+            _flyoutWindow?.ShowLaunchFeedback(ok, msg);
+            if (!ok)
+            {
+                _flyoutWindow?.ShowFlyout();
+            }
+
+            return;
+        }
+
+        _flyoutWindow?.ShowFlyout();
+    }
+
+    private static void TrySignalExistingInstance(string eventName)
     {
         try
         {
-            using var existing = EventWaitHandle.OpenExisting(ShowFlyoutEventName);
+            using var existing = EventWaitHandle.OpenExisting(eventName);
             existing.Set();
         }
         catch
@@ -322,6 +373,8 @@ public partial class App : Application
     {
         _showEventWait?.Unregister(null);
         _showEvent?.Dispose();
+        _steamPlayEventWait?.Unregister(null);
+        _steamPlayEvent?.Dispose();
 
         _gameMonitor?.Dispose();
         _overlayController?.Dispose();

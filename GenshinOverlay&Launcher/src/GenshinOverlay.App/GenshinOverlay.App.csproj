@@ -7,6 +7,8 @@
     <RootNamespace>GenshinOverlay.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <StartupObject>GenshinOverlay.App.Program</StartupObject>
     <Title>Kerkenez Genshin Overlay &amp; Launcher</Title>
     <Description>Lightweight system-tray launcher, click-through party HUD timer overlay, and optional native macro engine for Genshin Impact.</Description>
 
