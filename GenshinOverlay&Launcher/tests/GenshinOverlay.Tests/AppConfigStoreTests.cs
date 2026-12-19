@@ -18,12 +18,88 @@ public class AppConfigStoreTests : IDisposable
         var store = new AppConfigStore(Path.Combine(_tempDir, "missing.json"));
         var config = store.Load();
 
-        Assert.Equal(1, config.SchemaVersion);
+        Assert.Equal(2, config.SchemaVersion);
         Assert.True(config.Launcher.UsePopupWindow);
         Assert.False(config.Launcher.AutoExitWhenGameCloses);
         Assert.False(config.Launcher.AutoLaunchGameOnStartup);
         Assert.True(config.FlyoutHotkey.Enabled);
+        Assert.True(config.CombatKeybinds.EnableAltSlotInstantBurst);
+        Assert.Empty(config.Characters);
+        Assert.Empty(config.Teams);
+        Assert.Null(config.ActiveTeamId);
         Assert.Equal("Team", config.LastSelectedTab);
+    }
+
+    [Fact]
+    public void SaveAndLoad_RoundTripsCharactersTeamsActiveTeamAndKeybinds()
+    {
+        var path = Path.Combine(_tempDir, "roster", "config.json");
+        var store = new AppConfigStore(path);
+
+        var config = new AppConfig();
+        var roster = new RosterManager(config);
+        var neuv = roster.SaveCharacter(RosterManager.CreateSampleNeuvillette());
+        var kazuha = roster.SaveCharacter(new CharacterProfile
+        {
+            Name = "Kazuha",
+            TapSkillCooldownSeconds = 6,
+            HasHoldSkill = true,
+            HoldSkillCooldownSeconds = 9,
+            HoldThresholdSeconds = 0.4,
+            SkillMaxCharges = 1,
+            BurstCooldownSeconds = 15,
+            WhiteBoxDisplay = new WhiteBoxDisplayPreference
+            {
+                Mode = WhiteBoxDisplayMode.SkillEOnly
+            }
+        });
+
+        var team1 = roster.CreateTeam("Team A", [neuv.Id, kazuha.Id, null, null]);
+        var team2 = roster.CreateTeam("Team B", [kazuha.Id, null, null, null]);
+        roster.SetActiveTeam(team2.Id);
+
+        config.CombatKeybinds.SkillEKey = 0x52; // R
+        config.CombatKeybinds.EnableAltSlotInstantBurst = false;
+
+        store.Save(config);
+
+        var loaded = store.Load();
+        Assert.Equal(2, loaded.Characters.Count);
+        Assert.Equal("Sacrificial Jade", loaded.Characters[0].ItemTimer.Name);
+        Assert.True(loaded.Characters[1].HasHoldSkill);
+        Assert.Equal(9, loaded.Characters[1].HoldSkillCooldownSeconds);
+        Assert.Equal(WhiteBoxDisplayMode.SkillEOnly, loaded.Characters[1].WhiteBoxDisplay.Mode);
+        Assert.Equal(team2.Id, loaded.ActiveTeamId);
+        Assert.Equal(team1.Id, loaded.Teams[0].Id);
+        Assert.Equal(0x52, loaded.CombatKeybinds.SkillEKey);
+        Assert.False(loaded.CombatKeybinds.EnableAltSlotInstantBurst);
+    }
+
+    [Fact]
+    public void Load_SanitizesDanglingSlotReferencesAndInvalidActiveTeam()
+    {
+        var path = Path.Combine(_tempDir, "sanitize.json");
+        File.WriteAllText(path, """
+        {
+          "schemaVersion": 2,
+          "characters": [
+            { "id": "c1", "name": "Neuvillette", "tapSkillCooldownSeconds": 12, "skillMaxCharges": 1, "burstCooldownSeconds": 18 }
+          ],
+          "teams": [
+            { "id": "t1", "name": "Main", "slotCharacterIds": ["c1", "deleted-id", "", null] }
+          ],
+          "activeTeamId": "nonexistent-team"
+        }
+        """);
+
+        var store = new AppConfigStore(path);
+        var loaded = store.Load();
+
+        Assert.Equal("t1", loaded.ActiveTeamId);
+        Assert.Equal("c1", loaded.Teams[0].SlotCharacterIds[0]);
+        Assert.Null(loaded.Teams[0].SlotCharacterIds[1]);
+        Assert.Null(loaded.Teams[0].SlotCharacterIds[2]);
+        Assert.Null(loaded.Teams[0].SlotCharacterIds[3]);
     }
 
     [Fact]

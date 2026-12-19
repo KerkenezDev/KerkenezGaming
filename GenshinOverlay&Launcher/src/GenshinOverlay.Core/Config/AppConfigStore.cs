@@ -51,13 +51,7 @@ public sealed class AppConfigStore
                 return new AppConfig();
             }
 
-            loaded.Launcher ??= new LauncherSettings();
-            loaded.FlyoutHotkey ??= HotkeyConfig.DefaultFlyout;
-            if (string.IsNullOrWhiteSpace(loaded.LastSelectedTab))
-            {
-                loaded.LastSelectedTab = "Team";
-            }
-
+            Sanitize(loaded);
             return loaded;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
@@ -70,6 +64,7 @@ public sealed class AppConfigStore
     public void Save(AppConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
+        Sanitize(config);
 
         var directory = Path.GetDirectoryName(ConfigFilePath);
         if (!string.IsNullOrEmpty(directory))
@@ -81,6 +76,78 @@ public sealed class AppConfigStore
         var tempPath = ConfigFilePath + ".tmp";
         File.WriteAllText(tempPath, json);
         File.Move(tempPath, ConfigFilePath, overwrite: true);
+    }
+
+    private static void Sanitize(AppConfig config)
+    {
+        config.Launcher ??= new LauncherSettings();
+        config.FlyoutHotkey ??= HotkeyConfig.DefaultFlyout;
+        config.CombatKeybinds ??= new CombatKeybindSettings();
+        config.CombatKeybinds.Normalize();
+
+        config.Characters ??= [];
+        var validCharacterIds = new HashSet<string>(StringComparer.Ordinal);
+        var cleanCharacters = new List<CharacterProfile>(config.Characters.Count);
+
+        foreach (var character in config.Characters)
+        {
+            if (character is null)
+            {
+                continue;
+            }
+
+            character.Normalize();
+            if (string.IsNullOrWhiteSpace(character.Name))
+            {
+                continue;
+            }
+
+            if (validCharacterIds.Add(character.Id))
+            {
+                cleanCharacters.Add(character);
+            }
+        }
+
+        config.Characters = cleanCharacters;
+
+        config.Teams ??= [];
+        var validTeamIds = new HashSet<string>(StringComparer.Ordinal);
+        var cleanTeams = new List<TeamTemplate>(config.Teams.Count);
+
+        foreach (var team in config.Teams)
+        {
+            if (team is null)
+            {
+                continue;
+            }
+
+            team.Normalize();
+            for (var i = 0; i < TeamTemplate.SlotCount; i++)
+            {
+                var slotCharId = team.SlotCharacterIds[i];
+                if (slotCharId is not null && !validCharacterIds.Contains(slotCharId))
+                {
+                    team.SlotCharacterIds[i] = null;
+                }
+            }
+
+            if (validTeamIds.Add(team.Id))
+            {
+                cleanTeams.Add(team);
+            }
+        }
+
+        config.Teams = cleanTeams;
+
+        if (config.ActiveTeamId is null || !validTeamIds.Contains(config.ActiveTeamId))
+        {
+            config.ActiveTeamId = config.Teams.FirstOrDefault()?.Id;
+        }
+
+        if (string.IsNullOrWhiteSpace(config.LastSelectedTab))
+        {
+            config.LastSelectedTab = "Team";
+        }
     }
 
     private void TryBackupCorruptFile()

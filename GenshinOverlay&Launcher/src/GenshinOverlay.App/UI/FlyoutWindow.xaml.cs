@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -16,8 +17,21 @@ namespace GenshinOverlay.App.UI;
 
 public partial class FlyoutWindow : Window
 {
+    private sealed record SlotPickerItem(string Id, string DisplayName);
+    private sealed record WhiteBoxModeOption(WhiteBoxDisplayMode Mode, string Label);
+
+    private static readonly WhiteBoxModeOption[] WhiteBoxModeOptions =
+    [
+        new(WhiteBoxDisplayMode.PriorityOrder, "Priority Order (first active)"),
+        new(WhiteBoxDisplayMode.ItemTimerOnly, "Item / Passive Timer Only"),
+        new(WhiteBoxDisplayMode.SkillEOnly, "Skill (E) Only"),
+        new(WhiteBoxDisplayMode.BurstQOnly, "Burst (Q) Only"),
+        new(WhiteBoxDisplayMode.Disabled, "Disabled (always native)")
+    ];
+
     private readonly AppConfig _config;
     private readonly AppConfigStore _configStore;
+    private readonly RosterManager _roster;
     private readonly Func<LauncherSettings, (bool Success, string Message)> _launchAction;
     private readonly Func<HotkeyConfig, (bool Success, string? Error)> _applyHotkeyAction;
     private readonly Action _exitAction;
@@ -25,6 +39,15 @@ public partial class FlyoutWindow : Window
     private bool _loadingControls;
     private bool _suppressDeactivate;
     private bool _capturingHotkey;
+    private string? _capturingCombatBindTag;
+    private bool _creatingNewTeam;
+    private string? _editingCharacterId;
+    private List<WhiteBoxTimerKind> _editingPriorityOrder =
+    [
+        WhiteBoxTimerKind.ItemTimer,
+        WhiteBoxTimerKind.SkillE,
+        WhiteBoxTimerKind.BurstQ
+    ];
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
 
     public FlyoutWindow(
@@ -38,11 +61,15 @@ public partial class FlyoutWindow : Window
 
         _config = config;
         _configStore = configStore;
+        _roster = new RosterManager(config);
         _launchAction = launchAction;
         _applyHotkeyAction = applyHotkeyAction;
         _exitAction = exitAction;
 
+        CharWhiteBoxModeComboBox.ItemsSource = WhiteBoxModeOptions;
+
         LoadConfigIntoControls();
+        RefreshRosterUi();
         SelectTab(_config.LastSelectedTab, persist: false);
         FooterConfigText.Text = $"v0.1.0  •  {_configStore.ConfigFilePath}";
 
@@ -154,6 +181,7 @@ public partial class FlyoutWindow : Window
     public void HideFlyout()
     {
         StopHotkeyCapture();
+        StopCombatKeybindCapture();
         Hide();
     }
 
@@ -178,10 +206,354 @@ public partial class FlyoutWindow : Window
 
             HotkeyEnabledCheckBox.IsChecked = _config.FlyoutHotkey.Enabled;
             HotkeyCaptureButton.Content = _config.FlyoutHotkey.FormatDisplayString();
+
+            RefreshCombatKeybindButtons();
         }
         finally
         {
             _loadingControls = false;
+        }
+    }
+
+    private void RefreshCombatKeybindButtons()
+    {
+        var kb = _config.CombatKeybinds;
+        BindSlot1Button.Content = HotkeyConfig.FormatVirtualKeyName(kb.Slot1Key);
+        BindSlot2Button.Content = HotkeyConfig.FormatVirtualKeyName(kb.Slot2Key);
+        BindSlot3Button.Content = HotkeyConfig.FormatVirtualKeyName(kb.Slot3Key);
+        BindSlot4Button.Content = HotkeyConfig.FormatVirtualKeyName(kb.Slot4Key);
+        BindSkillEButton.Content = HotkeyConfig.FormatVirtualKeyName(kb.SkillEKey);
+        BindBurstQButton.Content = HotkeyConfig.FormatVirtualKeyName(kb.BurstQKey);
+        AltInstantBurstCheckBox.IsChecked = kb.EnableAltSlotInstantBurst;
+    }
+
+    private void RefreshRosterUi()
+    {
+        _loadingControls = true;
+        try
+        {
+            RefreshQuickTeamSwitcher();
+            RefreshTeamEditorPanel();
+            RefreshCharacterLibraryPanel();
+        }
+        finally
+        {
+            _loadingControls = false;
+        }
+    }
+
+    private void RefreshQuickTeamSwitcher()
+    {
+        QuickTeamComboBox.ItemsSource = null;
+        QuickTeamComboBox.ItemsSource = _config.Teams;
+        QuickTeamComboBox.IsEnabled = _config.Teams.Count > 0;
+
+        var active = _roster.GetActiveTeam();
+        if (active is not null)
+        {
+            QuickTeamComboBox.SelectedValue = active.Id;
+            QuickTeamCountText.Text = $"{active.AssignedSlotCount()}/4";
+        }
+        else
+        {
+            QuickTeamComboBox.SelectedIndex = -1;
+            QuickTeamCountText.Text = _config.Teams.Count == 0 ? "None" : "0/4";
+        }
+    }
+
+    private void RefreshTeamEditorPanel()
+    {
+        var active = _roster.GetActiveTeam();
+        var hasTeam = active is not null;
+
+        RenameTeamButton.IsEnabled = hasTeam;
+        DeleteTeamButton.IsEnabled = hasTeam;
+        NoTeamsPanel.Visibility = hasTeam ? Visibility.Collapsed : Visibility.Visible;
+        TeamSlotsPanel.Visibility = hasTeam ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!hasTeam || active is null)
+        {
+            return;
+        }
+
+        var pickerItems = new List<SlotPickerItem>(_config.Characters.Count + 1)
+        {
+            new(string.Empty, "(Empty)")
+        };
+        foreach (var ch in _config.Characters)
+        {
+            pickerItems.Add(new SlotPickerItem(ch.Id, ch.Name));
+        }
+
+        var slotControls = new (ComboBox Combo, TextBlock Summary, PartySlotIndex Index)[]
+        {
+            (Slot1ComboBox, Slot1Summary, PartySlotIndex.Slot1),
+            (Slot2ComboBox, Slot2Summary, PartySlotIndex.Slot2),
+            (Slot3ComboBox, Slot3Summary, PartySlotIndex.Slot3),
+            (Slot4ComboBox, Slot4Summary, PartySlotIndex.Slot4)
+        };
+
+        foreach (var (combo, summary, index) in slotControls)
+        {
+            combo.ItemsSource = pickerItems;
+            var charId = active.GetSlot(index) ?? string.Empty;
+            combo.SelectedValue = charId;
+
+            var ch = _roster.FindCharacter(charId);
+            summary.Text = ch is null ? "Empty slot" : FormatCharacterSummary(ch);
+            summary.Foreground = (Brush)FindResource(ch is null ? "TextMutedBrush" : "TextSecondaryBrush");
+        }
+    }
+
+    private void RefreshCharacterLibraryPanel()
+    {
+        CharacterCardsHost.Children.Clear();
+        EmptyCharactersCard.Visibility = _config.Characters.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var cardStyle = (Style)FindResource("KerkenezCardStyle");
+        var frostedStyle = (Style)FindResource("FrostedButtonStyle");
+        var dangerStyle = (Style)FindResource("DangerButtonStyle");
+        var primaryBrush = (Brush)FindResource("TextPrimaryBrush");
+        var secondaryBrush = (Brush)FindResource("TextSecondaryBrush");
+        var mutedBrush = (Brush)FindResource("TextMutedBrush");
+
+        foreach (var ch in _config.Characters)
+        {
+            var card = new Border
+            {
+                Style = cardStyle,
+                Margin = new Thickness(0, 0, 0, 7),
+                Padding = new Thickness(11, 9, 11, 9)
+            };
+
+            var root = new StackPanel();
+
+            var headerGrid = new Grid();
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var title = new TextBlock
+            {
+                Text = ch.Name,
+                Foreground = primaryBrush,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Grid.SetColumn(title, 0);
+            headerGrid.Children.Add(title);
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal };
+            var editBtn = new Button
+            {
+                Content = "Edit",
+                Style = frostedStyle,
+                Padding = new Thickness(8, 3, 8, 3),
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 4, 0),
+                Tag = ch.Id
+            };
+            editBtn.Click += OnEditCharacterClick;
+
+            var dupBtn = new Button
+            {
+                Content = "Duplicate",
+                Style = frostedStyle,
+                Padding = new Thickness(8, 3, 8, 3),
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 4, 0),
+                Tag = ch.Id
+            };
+            dupBtn.Click += OnDuplicateCharacterClick;
+
+            var delBtn = new Button
+            {
+                Content = "Delete",
+                Style = dangerStyle,
+                Padding = new Thickness(8, 3, 8, 3),
+                FontSize = 11,
+                Tag = ch.Id
+            };
+            delBtn.Click += OnDeleteCharacterClick;
+
+            actions.Children.Add(editBtn);
+            actions.Children.Add(dupBtn);
+            actions.Children.Add(delBtn);
+            Grid.SetColumn(actions, 1);
+            headerGrid.Children.Add(actions);
+
+            root.Children.Add(headerGrid);
+
+            root.Children.Add(new TextBlock
+            {
+                Text = FormatCharacterSummary(ch),
+                Foreground = secondaryBrush,
+                FontSize = 11,
+                Margin = new Thickness(0, 4, 0, 0),
+                TextWrapping = TextWrapping.Wrap
+            });
+
+            root.Children.Add(new TextBlock
+            {
+                Text = $"White box: {FormatWhiteBoxSummary(ch.WhiteBoxDisplay)}",
+                Foreground = mutedBrush,
+                FontSize = 10.5,
+                Margin = new Thickness(0, 2, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
+            card.Child = root;
+            CharacterCardsHost.Children.Add(card);
+        }
+    }
+
+    private void OpenCharacterEditor(CharacterProfile? existing)
+    {
+        _loadingControls = true;
+        try
+        {
+            _editingCharacterId = existing?.Id;
+            CharEditorTitle.Text = existing is null ? "New Character" : $"Edit {existing.Name}";
+
+            var source = existing ?? new CharacterProfile();
+            CharNameTextBox.Text = source.Name;
+            CharTapECdTextBox.Text = FormatSeconds(source.TapSkillCooldownSeconds);
+            CharChargesTextBox.Text = source.SkillMaxCharges.ToString(CultureInfo.InvariantCulture);
+            CharHasHoldECheckBox.IsChecked = source.HasHoldSkill;
+            CharHoldECdTextBox.Text = FormatSeconds(source.HoldSkillCooldownSeconds);
+            CharHoldThresholdTextBox.Text = FormatSeconds(source.HoldThresholdSeconds);
+            CharQCdTextBox.Text = FormatSeconds(source.BurstCooldownSeconds);
+
+            CharItemEnabledCheckBox.IsChecked = source.ItemTimer.Enabled;
+            CharItemNameTextBox.Text = source.ItemTimer.Name;
+            CharItemArmTextBox.Text = FormatSeconds(source.ItemTimer.OffFieldArmSeconds);
+            CharItemLastTextBox.Text = FormatSeconds(source.ItemTimer.OnFieldLastingSeconds);
+
+            source.WhiteBoxDisplay.Normalize();
+            CharWhiteBoxModeComboBox.SelectedValue = source.WhiteBoxDisplay.Mode;
+            _editingPriorityOrder = [.. source.WhiteBoxDisplay.PriorityOrder];
+
+            UpdateCharEditorConditionalPanels();
+            RenderPriorityOrderRows();
+
+            CharacterListView.Visibility = Visibility.Collapsed;
+            CharacterEditorView.Visibility = Visibility.Visible;
+            CharNameTextBox.Focus();
+        }
+        finally
+        {
+            _loadingControls = false;
+        }
+    }
+
+    private void CloseCharacterEditor()
+    {
+        _editingCharacterId = null;
+        CharacterEditorView.Visibility = Visibility.Collapsed;
+        CharacterListView.Visibility = Visibility.Visible;
+    }
+
+    private void UpdateCharEditorConditionalPanels()
+    {
+        CharHoldEPanel.Visibility = CharHasHoldECheckBox.IsChecked == true
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        CharItemPanel.Visibility = CharItemEnabledCheckBox.IsChecked == true
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        var mode = CharWhiteBoxModeComboBox.SelectedValue is WhiteBoxDisplayMode m
+            ? m
+            : WhiteBoxDisplayMode.PriorityOrder;
+        CharPriorityPanel.Visibility = mode == WhiteBoxDisplayMode.PriorityOrder
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void RenderPriorityOrderRows()
+    {
+        CharPriorityPanel.Children.Clear();
+
+        var frostedStyle = (Style)FindResource("FrostedButtonStyle");
+        var secondaryBrush = (Brush)FindResource("TextSecondaryBrush");
+        var primaryBrush = (Brush)FindResource("TextPrimaryBrush");
+        var borderBrush = (Brush)FindResource("SubtleBorderBrush");
+
+        CharPriorityPanel.Children.Add(new TextBlock
+        {
+            Text = "Priority Order (top wins when multiple timers tick)",
+            Foreground = secondaryBrush,
+            FontSize = 10.5,
+            Margin = new Thickness(0, 0, 0, 4)
+        });
+
+        for (var i = 0; i < _editingPriorityOrder.Count; i++)
+        {
+            var idx = i;
+            var kind = _editingPriorityOrder[i];
+
+            var row = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF)),
+                BorderBrush = borderBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 4, 5, 4),
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var label = new TextBlock
+            {
+                Text = $"{i + 1}. {FormatTimerKind(kind)}",
+                Foreground = primaryBrush,
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(label, 0);
+            grid.Children.Add(label);
+
+            var btns = new StackPanel { Orientation = Orientation.Horizontal };
+            var upBtn = new Button
+            {
+                Content = "↑",
+                Style = frostedStyle,
+                Padding = new Thickness(7, 1, 7, 1),
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 4, 0),
+                IsEnabled = i > 0
+            };
+            upBtn.Click += (_, _) =>
+            {
+                (_editingPriorityOrder[idx - 1], _editingPriorityOrder[idx]) = (_editingPriorityOrder[idx], _editingPriorityOrder[idx - 1]);
+                RenderPriorityOrderRows();
+            };
+
+            var downBtn = new Button
+            {
+                Content = "↓",
+                Style = frostedStyle,
+                Padding = new Thickness(7, 1, 7, 1),
+                FontSize = 11,
+                IsEnabled = i < _editingPriorityOrder.Count - 1
+            };
+            downBtn.Click += (_, _) =>
+            {
+                (_editingPriorityOrder[idx + 1], _editingPriorityOrder[idx]) = (_editingPriorityOrder[idx], _editingPriorityOrder[idx + 1]);
+                RenderPriorityOrderRows();
+            };
+
+            btns.Children.Add(upBtn);
+            btns.Children.Add(downBtn);
+            Grid.SetColumn(btns, 1);
+            grid.Children.Add(btns);
+
+            row.Child = grid;
+            CharPriorityPanel.Children.Add(row);
         }
     }
 
@@ -295,9 +667,29 @@ public partial class FlyoutWindow : Window
             return;
         }
 
+        if (_capturingCombatBindTag is not null)
+        {
+            e.Handled = true;
+            HandleCombatKeybindCaptureKeyDown(e);
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
+            if (TeamNameEditRow.Visibility == Visibility.Visible)
+            {
+                TeamNameEditRow.Visibility = Visibility.Collapsed;
+                _creatingNewTeam = false;
+                return;
+            }
+
+            if (CharacterEditorView.Visibility == Visibility.Visible)
+            {
+                CloseCharacterEditor();
+                return;
+            }
+
             HideFlyout();
         }
     }
@@ -343,6 +735,41 @@ public partial class FlyoutWindow : Window
         HotkeyCaptureButton.Content = _config.FlyoutHotkey.FormatDisplayString();
     }
 
+    private void HandleCombatKeybindCaptureKeyDown(KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key == Key.Escape)
+        {
+            StopCombatKeybindCapture();
+            return;
+        }
+
+        var vk = KeyInterop.VirtualKeyFromKey(key);
+        if (!CombatKeybindSettings.IsValidKey(vk))
+        {
+            return;
+        }
+
+        switch (_capturingCombatBindTag)
+        {
+            case "Slot1": _config.CombatKeybinds.Slot1Key = vk; break;
+            case "Slot2": _config.CombatKeybinds.Slot2Key = vk; break;
+            case "Slot3": _config.CombatKeybinds.Slot3Key = vk; break;
+            case "Slot4": _config.CombatKeybinds.Slot4Key = vk; break;
+            case "SkillE": _config.CombatKeybinds.SkillEKey = vk; break;
+            case "BurstQ": _config.CombatKeybinds.BurstQKey = vk; break;
+        }
+
+        StopCombatKeybindCapture();
+        SaveConfig();
+    }
+
+    private void StopCombatKeybindCapture()
+    {
+        _capturingCombatBindTag = null;
+        RefreshCombatKeybindButtons();
+    }
+
     private void OnNavTabChecked(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded || sender is not RadioButton rb || rb.Tag is not string tag)
@@ -364,6 +791,342 @@ public partial class FlyoutWindow : Window
     }
 
     private void OnExitAppClick(object sender, RoutedEventArgs e) => _exitAction();
+
+    // --- Quick Team Switcher & Team Templates ---
+
+    private void OnQuickTeamSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingControls || QuickTeamComboBox.SelectedValue is not string teamId)
+        {
+            return;
+        }
+
+        if (_roster.SetActiveTeam(teamId))
+        {
+            SaveConfig();
+            RefreshRosterUi();
+        }
+    }
+
+    private void OnNewTeamClick(object sender, RoutedEventArgs e)
+    {
+        _creatingNewTeam = true;
+        TeamNameEditTextBox.Text = $"Team {_config.Teams.Count + 1}";
+        TeamNameEditRow.Visibility = Visibility.Visible;
+        TeamNameEditTextBox.Focus();
+        TeamNameEditTextBox.SelectAll();
+    }
+
+    private void OnRenameTeamClick(object sender, RoutedEventArgs e)
+    {
+        var active = _roster.GetActiveTeam();
+        if (active is null)
+        {
+            return;
+        }
+
+        _creatingNewTeam = false;
+        TeamNameEditTextBox.Text = active.Name;
+        TeamNameEditRow.Visibility = Visibility.Visible;
+        TeamNameEditTextBox.Focus();
+        TeamNameEditTextBox.SelectAll();
+    }
+
+    private void OnConfirmTeamNameClick(object sender, RoutedEventArgs e) => CommitTeamNameEdit();
+
+    private void OnCancelTeamNameClick(object sender, RoutedEventArgs e)
+    {
+        TeamNameEditRow.Visibility = Visibility.Collapsed;
+        _creatingNewTeam = false;
+    }
+
+    private void OnTeamNameEditKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            CommitTeamNameEdit();
+        }
+    }
+
+    private void CommitTeamNameEdit()
+    {
+        var name = TeamNameEditTextBox.Text?.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            ShowLaunchFeedback(false, "Team name cannot be empty.");
+            return;
+        }
+
+        if (_creatingNewTeam)
+        {
+            var created = _roster.CreateTeam(name);
+            _roster.SetActiveTeam(created.Id);
+            ShowLaunchFeedback(true, $"Created team \"{created.Name}\".");
+        }
+        else
+        {
+            var active = _roster.GetActiveTeam();
+            if (active is not null)
+            {
+                _roster.RenameTeam(active.Id, name);
+                ShowLaunchFeedback(true, $"Renamed team to \"{name}\".");
+            }
+        }
+
+        _creatingNewTeam = false;
+        TeamNameEditRow.Visibility = Visibility.Collapsed;
+        SaveConfig();
+        RefreshRosterUi();
+    }
+
+    private void OnDeleteTeamClick(object sender, RoutedEventArgs e)
+    {
+        var active = _roster.GetActiveTeam();
+        if (active is null)
+        {
+            return;
+        }
+
+        var oldName = active.Name;
+        if (_roster.DeleteTeam(active.Id))
+        {
+            TeamNameEditRow.Visibility = Visibility.Collapsed;
+            SaveConfig();
+            RefreshRosterUi();
+            ShowLaunchFeedback(true, $"Deleted team \"{oldName}\".");
+        }
+    }
+
+    private void OnSlotSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingControls || sender is not ComboBox combo || combo.Tag is not string tag)
+        {
+            return;
+        }
+
+        var active = _roster.GetActiveTeam();
+        if (active is null || !int.TryParse(tag, out var slotNum) || slotNum is < 1 or > 4)
+        {
+            return;
+        }
+
+        var selectedId = combo.SelectedValue as string;
+        var charId = string.IsNullOrWhiteSpace(selectedId) ? null : selectedId;
+        var slot = (PartySlotIndex)slotNum;
+
+        if (_roster.AssignSlot(active.Id, slot, charId))
+        {
+            SaveConfig();
+            RefreshRosterUi();
+        }
+    }
+
+    // --- Saved Character Library ---
+
+    private void OnNewCharacterClick(object sender, RoutedEventArgs e) => OpenCharacterEditor(null);
+
+    private void OnAddSampleCharacterClick(object sender, RoutedEventArgs e)
+    {
+        var sample = RosterManager.CreateSampleNeuvillette();
+        _roster.SaveCharacter(sample);
+        SaveConfig();
+        RefreshRosterUi();
+        ShowLaunchFeedback(true, "Added sample character: Neuvillette (Sacrificial Jade).");
+    }
+
+    private void OnEditCharacterClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string id && _roster.FindCharacter(id) is CharacterProfile ch)
+        {
+            OpenCharacterEditor(ch);
+        }
+    }
+
+    private void OnDuplicateCharacterClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string id)
+        {
+            var copy = _roster.DuplicateCharacter(id);
+            if (copy is not null)
+            {
+                SaveConfig();
+                RefreshRosterUi();
+                ShowLaunchFeedback(true, $"Duplicated as \"{copy.Name}\".");
+            }
+        }
+    }
+
+    private void OnDeleteCharacterClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string id)
+        {
+            var ch = _roster.FindCharacter(id);
+            if (ch is not null && _roster.DeleteCharacter(id))
+            {
+                SaveConfig();
+                RefreshRosterUi();
+                ShowLaunchFeedback(true, $"Deleted character \"{ch.Name}\".");
+            }
+        }
+    }
+
+    private void OnCharEditorToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        UpdateCharEditorConditionalPanels();
+    }
+
+    private void OnCharWhiteBoxModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        UpdateCharEditorConditionalPanels();
+    }
+
+    private void OnCancelCharacterEditClick(object sender, RoutedEventArgs e) => CloseCharacterEditor();
+
+    private void OnSaveCharacterEditClick(object sender, RoutedEventArgs e)
+    {
+        var name = CharNameTextBox.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(name))
+        {
+            ShowLaunchFeedback(false, "Character name is required.");
+            CharNameTextBox.Focus();
+            return;
+        }
+
+        if (!TryParseDoubleFlexible(CharTapECdTextBox.Text, out var tapE) || tapE < 0)
+        {
+            ShowLaunchFeedback(false, "Tap E cooldown must be a valid non-negative number.");
+            return;
+        }
+
+        if (!int.TryParse(CharChargesTextBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var charges) || charges < 1)
+        {
+            ShowLaunchFeedback(false, "E max charges must be an integer >= 1.");
+            return;
+        }
+
+        if (!TryParseDoubleFlexible(CharQCdTextBox.Text, out var burstQ) || burstQ < 0)
+        {
+            ShowLaunchFeedback(false, "Q cooldown must be a valid non-negative number.");
+            return;
+        }
+
+        var hasHoldE = CharHasHoldECheckBox.IsChecked == true;
+        var holdE = 15.0;
+        var holdThreshold = 0.45;
+        if (hasHoldE)
+        {
+            if (!TryParseDoubleFlexible(CharHoldECdTextBox.Text, out holdE) || holdE < 0)
+            {
+                ShowLaunchFeedback(false, "Hold E cooldown must be a valid non-negative number.");
+                return;
+            }
+
+            if (!TryParseDoubleFlexible(CharHoldThresholdTextBox.Text, out holdThreshold) || holdThreshold < 0.05)
+            {
+                ShowLaunchFeedback(false, "Hold threshold must be at least 0.05 seconds.");
+                return;
+            }
+        }
+
+        var itemEnabled = CharItemEnabledCheckBox.IsChecked == true;
+        var itemArm = 5.0;
+        var itemLast = 10.0;
+        if (itemEnabled)
+        {
+            if (!TryParseDoubleFlexible(CharItemArmTextBox.Text, out itemArm) || itemArm < 0)
+            {
+                ShowLaunchFeedback(false, "Off-field arming duration must be >= 0.");
+                return;
+            }
+
+            if (!TryParseDoubleFlexible(CharItemLastTextBox.Text, out itemLast) || itemLast < 0)
+            {
+                ShowLaunchFeedback(false, "On-field lasting duration must be >= 0.");
+                return;
+            }
+        }
+
+        var mode = CharWhiteBoxModeComboBox.SelectedValue is WhiteBoxDisplayMode m
+            ? m
+            : WhiteBoxDisplayMode.PriorityOrder;
+
+        var profile = new CharacterProfile
+        {
+            Id = _editingCharacterId ?? Guid.NewGuid().ToString("N"),
+            Name = name,
+            TapSkillCooldownSeconds = tapE,
+            HasHoldSkill = hasHoldE,
+            HoldSkillCooldownSeconds = holdE,
+            HoldThresholdSeconds = holdThreshold,
+            SkillMaxCharges = charges,
+            BurstCooldownSeconds = burstQ,
+            ItemTimer = new ItemPassiveTimerConfig
+            {
+                Enabled = itemEnabled,
+                Name = CharItemNameTextBox.Text?.Trim() ?? string.Empty,
+                OffFieldArmSeconds = itemArm,
+                OnFieldLastingSeconds = itemLast
+            },
+            WhiteBoxDisplay = new WhiteBoxDisplayPreference
+            {
+                Mode = mode,
+                PriorityOrder = [.. _editingPriorityOrder]
+            }
+        };
+
+        var saved = _roster.SaveCharacter(profile);
+        SaveConfig();
+        CloseCharacterEditor();
+        RefreshRosterUi();
+        ShowLaunchFeedback(true, $"Saved character \"{saved.Name}\".");
+    }
+
+    // --- Combat Keybinds ---
+
+    private void OnCombatKeybindCaptureClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string tag)
+        {
+            return;
+        }
+
+        StopHotkeyCapture();
+        RefreshCombatKeybindButtons();
+        _capturingCombatBindTag = tag;
+        btn.Content = "Press key...";
+    }
+
+    private void OnAltInstantBurstToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        _config.CombatKeybinds.EnableAltSlotInstantBurst = AltInstantBurstCheckBox.IsChecked == true;
+        SaveConfig();
+    }
+
+    private void OnResetCombatKeybindsClick(object sender, RoutedEventArgs e)
+    {
+        _config.CombatKeybinds.ResetToDefaults();
+        StopCombatKeybindCapture();
+        SaveConfig();
+        ShowLaunchFeedback(true, "Combat keybinds reset to defaults (1-4, E, Q).");
+    }
+
+    // --- Launcher & Global Hotkey ---
 
     private void OnLauncherFieldChanged(object sender, TextChangedEventArgs e)
     {
@@ -444,6 +1207,7 @@ public partial class FlyoutWindow : Window
 
     private void OnHotkeyCaptureClick(object sender, RoutedEventArgs e)
     {
+        StopCombatKeybindCapture();
         _capturingHotkey = true;
         HotkeyCaptureButton.Content = "Press keys... (Esc cancels)";
         HotkeyStatusText.Text = "Listening for shortcut...";
@@ -466,6 +1230,70 @@ public partial class FlyoutWindow : Window
         var (ok, err) = _applyHotkeyAction(_config.FlyoutHotkey);
         SetHotkeyStatus(ok, err);
     }
+
+    // --- Formatting & Parsing Helpers ---
+
+    private static bool TryParseDoubleFlexible(string? raw, out double value)
+    {
+        var normalized = (raw ?? string.Empty).Trim().Replace(',', '.');
+        return double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+    }
+
+    private static string FormatSeconds(double seconds) =>
+        seconds.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string FormatCharacterSummary(CharacterProfile ch)
+    {
+        var parts = new List<string>(4)
+        {
+            $"E {FormatSeconds(ch.TapSkillCooldownSeconds)}s" + (ch.SkillMaxCharges > 1 ? $" (×{ch.SkillMaxCharges})" : string.Empty)
+        };
+
+        if (ch.HasHoldSkill)
+        {
+            parts.Add($"Hold E {FormatSeconds(ch.HoldSkillCooldownSeconds)}s");
+        }
+
+        parts.Add($"Q {FormatSeconds(ch.BurstCooldownSeconds)}s");
+
+        if (ch.ItemTimer.Enabled)
+        {
+            var label = string.IsNullOrWhiteSpace(ch.ItemTimer.Name) ? "Item" : ch.ItemTimer.Name;
+            parts.Add($"{label}: {FormatSeconds(ch.ItemTimer.OffFieldArmSeconds)}s/{FormatSeconds(ch.ItemTimer.OnFieldLastingSeconds)}s");
+        }
+
+        return string.Join("  •  ", parts);
+    }
+
+    private static string FormatWhiteBoxSummary(WhiteBoxDisplayPreference pref)
+    {
+        pref.Normalize();
+        return pref.Mode switch
+        {
+            WhiteBoxDisplayMode.PriorityOrder => string.Join(" → ", pref.PriorityOrder.Select(FormatTimerKindShort)),
+            WhiteBoxDisplayMode.ItemTimerOnly => "Item Timer only",
+            WhiteBoxDisplayMode.SkillEOnly => "Skill E only",
+            WhiteBoxDisplayMode.BurstQOnly => "Burst Q only",
+            WhiteBoxDisplayMode.Disabled => "Disabled",
+            _ => "Priority"
+        };
+    }
+
+    private static string FormatTimerKind(WhiteBoxTimerKind kind) => kind switch
+    {
+        WhiteBoxTimerKind.ItemTimer => "Item / Passive Timer",
+        WhiteBoxTimerKind.SkillE => "Skill (E) Cooldown",
+        WhiteBoxTimerKind.BurstQ => "Burst (Q) Cooldown",
+        _ => kind.ToString()
+    };
+
+    private static string FormatTimerKindShort(WhiteBoxTimerKind kind) => kind switch
+    {
+        WhiteBoxTimerKind.ItemTimer => "Item",
+        WhiteBoxTimerKind.SkillE => "E",
+        WhiteBoxTimerKind.BurstQ => "Q",
+        _ => kind.ToString()
+    };
 
     private static string FormatAspectRatio(int width, int height)
     {

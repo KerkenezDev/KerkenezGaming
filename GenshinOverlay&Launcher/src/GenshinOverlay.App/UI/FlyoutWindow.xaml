@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Kerkenez Genshin"
-        Width="430"
-        Height="580"
+        Width="444"
+        Height="610"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -29,6 +29,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -39,7 +40,7 @@
                     BorderBrush="{StaticResource SubtleBorderBrush}"
                     BorderThickness="0,0,0,1"
                     CornerRadius="11,11,0,0"
-                    Padding="14,12">
+                    Padding="14,11">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -85,9 +86,52 @@
                 </Grid>
             </Border>
 
-            <!-- Navigation Tabs -->
+            <!-- Quick Team Switcher Bar -->
             <Border Grid.Row="1"
-                    Margin="12,10,12,0"
+                    Margin="12,9,12,0"
+                    Padding="9,6"
+                    CornerRadius="8"
+                    Background="#14FFFFFF"
+                    BorderBrush="{StaticResource SubtleBorderBrush}"
+                    BorderThickness="1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Text="Team"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Margin="2,0,9,0" />
+                    <ComboBox x:Name="QuickTeamComboBox"
+                              Grid.Column="1"
+                              Style="{StaticResource KerkenezComboBoxStyle}"
+                              DisplayMemberPath="Name"
+                              SelectedValuePath="Id"
+                              Height="28"
+                              SelectionChanged="OnQuickTeamSelectionChanged" />
+                    <Border Grid.Column="2"
+                            Margin="8,0,0,0"
+                            Padding="7,3"
+                            CornerRadius="6"
+                            Background="#206C7CFF"
+                            VerticalAlignment="Center">
+                        <TextBlock x:Name="QuickTeamCountText"
+                                   Text="0/4"
+                                   Foreground="{StaticResource AccentHoverBrush}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Navigation Tabs -->
+            <Border Grid.Row="2"
+                    Margin="12,8,12,0"
                     Padding="3"
                     CornerRadius="8"
                     Background="#10FFFFFF"
@@ -103,7 +147,7 @@
             </Border>
 
             <!-- Content Body -->
-            <ScrollViewer Grid.Row="2"
+            <ScrollViewer Grid.Row="3"
                           Margin="12,10,8,8"
                           Padding="0,0,4,0"
                           VerticalScrollBarVisibility="Auto"
@@ -112,296 +156,631 @@
                     <Style TargetType="ScrollBar" BasedOn="{StaticResource KerkenezScrollBarStyle}" />
                 </ScrollViewer.Resources>
 
-                <Grid>
+                <StackPanel>
                     <!-- Inline Feedback Banner -->
-                    <StackPanel>
-                        <Border x:Name="FeedbackBanner"
-                                Visibility="Collapsed"
-                                Margin="0,0,0,9"
-                                Padding="10,7"
-                                CornerRadius="8"
-                                Background="{StaticResource AccentSoftBgBrush}"
-                                BorderBrush="{StaticResource AccentBrush}"
-                                BorderThickness="1">
-                            <TextBlock x:Name="FeedbackText"
-                                       Foreground="{StaticResource TextPrimaryBrush}"
-                                       FontSize="11.5"
-                                       TextWrapping="Wrap" />
-                        </Border>
+                    <Border x:Name="FeedbackBanner"
+                            Visibility="Collapsed"
+                            Margin="0,0,0,9"
+                            Padding="10,7"
+                            CornerRadius="8"
+                            Background="{StaticResource AccentSoftBgBrush}"
+                            BorderBrush="{StaticResource AccentBrush}"
+                            BorderThickness="1">
+                        <TextBlock x:Name="FeedbackText"
+                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                   FontSize="11.5"
+                                   TextWrapping="Wrap" />
+                    </Border>
 
-                        <!-- TEAM TAB -->
-                        <StackPanel x:Name="PanelTeam" Visibility="Collapsed">
-                            <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9">
-                                <StackPanel>
-                                    <TextBlock Text="Game Session"
+                    <!-- TEAM TAB -->
+                    <StackPanel x:Name="PanelTeam" Visibility="Collapsed">
+                        <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="Active Team Template"
                                                Foreground="{StaticResource TextPrimaryBrush}"
                                                FontSize="13"
-                                               FontWeight="SemiBold" />
-                                    <TextBlock x:Name="TeamSessionDetail"
-                                               Text="Waiting for GenshinImpact.exe or YuanShen.exe."
-                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                               FontSize="11.5"
-                                               Margin="0,4,0,10"
-                                               TextWrapping="Wrap" />
-                                    <Button Content="Launch Genshin"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Button Content="+ New"
+                                                Style="{StaticResource AccentButtonStyle}"
+                                                Padding="9,4"
+                                                FontSize="11"
+                                                Margin="0,0,5,0"
+                                                Click="OnNewTeamClick" />
+                                        <Button x:Name="RenameTeamButton"
+                                                Content="Rename"
+                                                Style="{StaticResource FrostedButtonStyle}"
+                                                Padding="8,4"
+                                                FontSize="11"
+                                                Margin="0,0,5,0"
+                                                Click="OnRenameTeamClick" />
+                                        <Button x:Name="DeleteTeamButton"
+                                                Content="Delete"
+                                                Style="{StaticResource DangerButtonStyle}"
+                                                Padding="8,4"
+                                                FontSize="11"
+                                                Click="OnDeleteTeamClick" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Inline Create/Rename Row -->
+                                <Grid x:Name="TeamNameEditRow" Visibility="Collapsed" Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TeamNameEditTextBox"
+                                             Grid.Column="0"
+                                             Style="{StaticResource KerkenezTextBoxStyle}"
+                                             Margin="0,0,6,0"
+                                             KeyDown="OnTeamNameEditKeyDown" />
+                                    <Button Grid.Column="1"
+                                            Content="Save"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Padding="10,5"
+                                            FontSize="11"
+                                            Margin="0,0,5,0"
+                                            Click="OnConfirmTeamNameClick" />
+                                    <Button Grid.Column="2"
+                                            Content="Cancel"
                                             Style="{StaticResource FrostedButtonStyle}"
-                                            HorizontalAlignment="Left"
-                                            Click="OnLaunchButtonClick" />
-                                </StackPanel>
-                            </Border>
+                                            Padding="9,5"
+                                            FontSize="11"
+                                            Click="OnCancelTeamNameClick" />
+                                </Grid>
 
-                            <Border Style="{StaticResource KerkenezCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="4-Slot Team Templates"
-                                               Foreground="{StaticResource TextPrimaryBrush}"
-                                               FontSize="13"
-                                               FontWeight="SemiBold" />
-                                    <TextBlock Text="Quick team switching, active slot mapping, and last-used team memory will be wired in Phase 3 (KT-177)."
-                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                               FontSize="11.5"
-                                               Margin="0,4,0,0"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
+                                <!-- Empty Teams State -->
+                                <Border x:Name="NoTeamsPanel"
+                                        Visibility="Collapsed"
+                                        Background="#0EFFFFFF"
+                                        BorderBrush="{StaticResource SubtleBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="12,12">
+                                    <StackPanel>
+                                        <TextBlock Text="No team templates yet."
+                                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                                   FontSize="12"
+                                                   FontWeight="Medium" />
+                                        <TextBlock Text="Create a 4-slot team and pick saved characters from your library."
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   FontSize="11"
+                                                   Margin="0,3,0,9"
+                                                   TextWrapping="Wrap" />
+                                        <Button Content="Create First Team"
+                                                Style="{StaticResource AccentButtonStyle}"
+                                                HorizontalAlignment="Left"
+                                                Padding="11,5"
+                                                FontSize="11.5"
+                                                Click="OnNewTeamClick" />
+                                    </StackPanel>
+                                </Border>
 
-                        <!-- CHARACTERS TAB -->
-                        <StackPanel x:Name="PanelCharacters" Visibility="Collapsed">
-                            <Border Style="{StaticResource KerkenezCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="Saved Character Library"
-                                               Foreground="{StaticResource TextPrimaryBrush}"
-                                               FontSize="13"
-                                               FontWeight="SemiBold" />
-                                    <TextBlock Text="Store reusable character configs (Tap/Hold E cooldowns, E charges, Q cooldown, and item/passive swap timers like Sacrificial Jade) in Phase 3 (KT-177)."
-                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                               FontSize="11.5"
-                                               Margin="0,4,0,0"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-
-                        <!-- OVERLAY TAB -->
-                        <StackPanel x:Name="PanelOverlay" Visibility="Collapsed">
-                            <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9">
-                                <StackPanel>
-                                    <TextBlock Text="Live Window Telemetry"
-                                               Foreground="{StaticResource TextPrimaryBrush}"
-                                               FontSize="13"
-                                               FontWeight="SemiBold" />
-                                    <Grid Margin="0,8,0,0">
+                                <!-- 4-Slot Picker List -->
+                                <StackPanel x:Name="TeamSlotsPanel" Visibility="Collapsed">
+                                    <!-- Slot 1 -->
+                                    <Grid Margin="0,0,0,7">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="105" />
+                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="21" />
-                                            <RowDefinition Height="21" />
-                                            <RowDefinition Height="21" />
-                                            <RowDefinition Height="21" />
-                                        </Grid.RowDefinitions>
-
-                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Process" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" />
-                                        <TextBlock x:Name="TelProcess" Grid.Row="0" Grid.Column="1" Text="—" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5" />
-
-                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Focus" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" />
-                                        <TextBlock x:Name="TelFocus" Grid.Row="1" Grid.Column="1" Text="Not focused" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5" />
-
-                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Client Area" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" />
-                                        <TextBlock x:Name="TelClientRect" Grid.Row="2" Grid.Column="1" Text="—" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5" />
-
-                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Aspect Ratio" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" />
-                                        <TextBlock x:Name="TelAspect" Grid.Row="3" Grid.Column="1" Text="—" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5" />
+                                        <Border Grid.Column="0" Width="28" Height="24" CornerRadius="4" Background="#FFFFFF" Margin="0,2,9,0" VerticalAlignment="Top">
+                                            <TextBlock Text="1" Foreground="#3B4255" FontSize="13" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <ComboBox x:Name="Slot1ComboBox" Style="{StaticResource KerkenezComboBoxStyle}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" Tag="1" SelectionChanged="OnSlotSelectionChanged" />
+                                            <TextBlock x:Name="Slot1Summary" Text="Empty" Foreground="{StaticResource TextMutedBrush}" FontSize="10.5" Margin="2,2,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <!-- Slot 2 -->
+                                    <Grid Margin="0,0,0,7">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="28" Height="24" CornerRadius="4" Background="#FFFFFF" Margin="0,2,9,0" VerticalAlignment="Top">
+                                            <TextBlock Text="2" Foreground="#3B4255" FontSize="13" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <ComboBox x:Name="Slot2ComboBox" Style="{StaticResource KerkenezComboBoxStyle}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" Tag="2" SelectionChanged="OnSlotSelectionChanged" />
+                                            <TextBlock x:Name="Slot2Summary" Text="Empty" Foreground="{StaticResource TextMutedBrush}" FontSize="10.5" Margin="2,2,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <!-- Slot 3 -->
+                                    <Grid Margin="0,0,0,7">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="28" Height="24" CornerRadius="4" Background="#FFFFFF" Margin="0,2,9,0" VerticalAlignment="Top">
+                                            <TextBlock Text="3" Foreground="#3B4255" FontSize="13" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <ComboBox x:Name="Slot3ComboBox" Style="{StaticResource KerkenezComboBoxStyle}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" Tag="3" SelectionChanged="OnSlotSelectionChanged" />
+                                            <TextBlock x:Name="Slot3Summary" Text="Empty" Foreground="{StaticResource TextMutedBrush}" FontSize="10.5" Margin="2,2,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <!-- Slot 4 -->
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="28" Height="24" CornerRadius="4" Background="#FFFFFF" Margin="0,2,9,0" VerticalAlignment="Top">
+                                            <TextBlock Text="4" Foreground="#3B4255" FontSize="13" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <ComboBox x:Name="Slot4ComboBox" Style="{StaticResource KerkenezComboBoxStyle}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" Tag="4" SelectionChanged="OnSlotSelectionChanged" />
+                                            <TextBlock x:Name="Slot4Summary" Text="Empty" Foreground="{StaticResource TextMutedBrush}" FontSize="10.5" Margin="2,2,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
                                     </Grid>
                                 </StackPanel>
-                            </Border>
+                            </StackPanel>
+                        </Border>
 
-                            <Border Style="{StaticResource KerkenezCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="Auto-Fit HUD Overlay"
-                                               Foreground="{StaticResource TextPrimaryBrush}"
-                                               FontSize="13"
-                                               FontWeight="SemiBold" />
-                                    <TextBlock Text="Resolution- and DPI-independent white-box detection (Phase 4, KT-178) and click-through 1:1 boxes + E/Q strips (Phase 6, KT-180) will appear here."
-                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                               FontSize="11.5"
-                                               Margin="0,4,0,0"
-                                               TextWrapping="Wrap" />
+                        <Border Style="{StaticResource KerkenezCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Game Session"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold" />
+                                <TextBlock x:Name="TeamSessionDetail"
+                                           Text="Waiting for GenshinImpact.exe or YuanShen.exe."
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           FontSize="11"
+                                           Margin="0,3,0,0"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- CHARACTERS TAB -->
+                    <StackPanel x:Name="PanelCharacters" Visibility="Collapsed">
+                        <!-- Library List View -->
+                        <StackPanel x:Name="CharacterListView">
+                            <Grid Margin="0,0,0,9">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="Saved Character Library"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button Content="Add Sample"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="9,4"
+                                            FontSize="11"
+                                            Margin="0,0,5,0"
+                                            ToolTip="Add Neuvillette + Sacrificial Jade preset"
+                                            Click="OnAddSampleCharacterClick" />
+                                    <Button Content="+ New"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Padding="10,4"
+                                            FontSize="11"
+                                            Click="OnNewCharacterClick" />
                                 </StackPanel>
-                            </Border>
-                        </StackPanel>
+                            </Grid>
 
-                        <!-- MACROS TAB -->
-                        <StackPanel x:Name="PanelMacros" Visibility="Collapsed">
-                            <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9"
-                                    Background="{StaticResource WarningSoftBgBrush}"
-                                    BorderBrush="{StaticResource WarningBorderBrush}">
+                            <Border x:Name="EmptyCharactersCard"
+                                    Style="{StaticResource KerkenezCardStyle}"
+                                    Visibility="Collapsed">
                                 <StackPanel>
-                                    <TextBlock Text="Terms of Service Notice"
-                                               Foreground="{StaticResource WarningBrush}"
-                                               FontSize="12"
-                                               FontWeight="SemiBold" />
-                                    <TextBlock Text="The optional native C# macro engine (Phase 7, KT-181) will ship disabled by default with randomized timing jitter. Synthesized inputs carry non-zero HoYoverse ToS risk, unlike the passive overlay."
+                                    <TextBlock Text="No saved characters yet."
                                                Foreground="{StaticResource TextPrimaryBrush}"
+                                               FontSize="12"
+                                               FontWeight="Medium" />
+                                    <TextBlock Text="Save characters once with their E/Q cooldowns and optional item timers, then reuse them across any team template."
+                                               Foreground="{StaticResource TextSecondaryBrush}"
                                                FontSize="11"
                                                Margin="0,3,0,0"
                                                TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource KerkenezCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="Native Macro Engine"
-                                               Foreground="{StaticResource TextPrimaryBrush}"
-                                               FontSize="13"
-                                               FontWeight="SemiBold" />
-                                    <TextBlock Text="Toggle repeat, hold repeat, and simple sequence macros with visual key capture will be added in Phase 7 (KT-181)."
-                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                               FontSize="11.5"
-                                               Margin="0,4,0,0"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
+                            <StackPanel x:Name="CharacterCardsHost" />
                         </StackPanel>
 
-                        <!-- SETTINGS TAB -->
-                        <StackPanel x:Name="PanelSettings" Visibility="Collapsed">
-                            <!-- Launcher Card -->
-                            <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9">
-                                <StackPanel>
-                                    <TextBlock Text="Genshin Launcher"
-                                               Foreground="{StaticResource TextPrimaryBrush}"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Margin="0,0,0,8" />
+                        <!-- Inline Character Editor View -->
+                        <Border x:Name="CharacterEditorView"
+                                Style="{StaticResource KerkenezCardStyle}"
+                                Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="CharEditorTitle"
+                                           Text="New Character"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,10" />
 
-                                    <TextBlock Text="Executable Path"
-                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                               FontSize="11"
-                                               Margin="0,0,0,4" />
+                                <TextBlock Text="Character Name" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                <TextBox x:Name="CharNameTextBox" Style="{StaticResource KerkenezTextBoxStyle}" Margin="0,0,0,9" />
 
-                                    <Grid Margin="0,0,0,6">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="GamePathTextBox"
-                                                 Grid.Column="0"
-                                                 Style="{StaticResource KerkenezTextBoxStyle}"
-                                                 Margin="0,0,6,0"
-                                                 TextChanged="OnLauncherFieldChanged" />
-                                        <Button Grid.Column="1"
-                                                Content="Browse..."
-                                                Style="{StaticResource FrostedButtonStyle}"
-                                                Padding="10,5"
-                                                Click="OnBrowseGamePathClick" />
-                                    </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Tap E Cooldown (s)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                        <TextBox x:Name="CharTapECdTextBox" Style="{StaticResource KerkenezTextBoxStyle}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="E Max Charges" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                        <TextBox x:Name="CharChargesTextBox" Style="{StaticResource KerkenezTextBoxStyle}" />
+                                    </StackPanel>
+                                </Grid>
 
-                                    <Button Content="Auto-Detect Install"
-                                            Style="{StaticResource FrostedButtonStyle}"
-                                            HorizontalAlignment="Left"
-                                            Padding="9,4"
-                                            FontSize="11"
-                                            Margin="0,0,0,10"
-                                            Click="OnAutoDetectPathClick" />
+                                <CheckBox x:Name="CharHasHoldECheckBox"
+                                          Content="Separate Hold E cooldown"
+                                          Style="{StaticResource KerkenezToggleSwitchStyle}"
+                                          Margin="0,0,0,7"
+                                          Checked="OnCharEditorToggleChanged"
+                                          Unchecked="OnCharEditorToggleChanged" />
 
-                                    <CheckBox x:Name="PopupWindowCheckBox"
-                                              Content="Launch with -popupwindow (Borderless)"
-                                              Style="{StaticResource KerkenezToggleSwitchStyle}"
-                                              Margin="0,0,0,6"
-                                              Checked="OnLauncherToggleChanged"
-                                              Unchecked="OnLauncherToggleChanged" />
+                                <Grid x:Name="CharHoldEPanel" Visibility="Collapsed" Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Hold E Cooldown (s)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                        <TextBox x:Name="CharHoldECdTextBox" Style="{StaticResource KerkenezTextBoxStyle}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Hold Threshold (s)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                        <TextBox x:Name="CharHoldThresholdTextBox" Style="{StaticResource KerkenezTextBoxStyle}" />
+                                    </StackPanel>
+                                </Grid>
 
-                                    <Border Background="{StaticResource WarningSoftBgBrush}"
-                                            BorderBrush="{StaticResource WarningBorderBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="7"
-                                            Padding="9,6"
-                                            Margin="0,0,0,10">
-                                        <TextBlock Text="Overlays require borderless windowed or windowed mode. Exclusive fullscreen hides topmost overlays."
-                                                   Foreground="{StaticResource TextPrimaryBrush}"
-                                                   FontSize="11"
-                                                   TextWrapping="Wrap" />
-                                    </Border>
+                                <TextBlock Text="Q Burst Cooldown (s)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                <TextBox x:Name="CharQCdTextBox" Style="{StaticResource KerkenezTextBoxStyle}" Margin="0,0,0,10" />
 
-                                    <TextBlock Text="Extra Launch Arguments (optional)"
-                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                               FontSize="11"
-                                               Margin="0,0,0,4" />
-                                    <TextBox x:Name="ExtraArgsTextBox"
-                                             Style="{StaticResource KerkenezTextBoxStyle}"
-                                             Margin="0,0,0,10"
-                                             TextChanged="OnLauncherFieldChanged" />
+                                <Border Height="1" Background="{StaticResource SubtleBorderBrush}" Margin="0,0,0,9" />
 
-                                    <CheckBox x:Name="AutoLaunchCheckBox"
-                                              Content="Auto-launch Genshin when app starts"
-                                              Style="{StaticResource KerkenezToggleSwitchStyle}"
-                                              Margin="0,0,0,8"
-                                              Checked="OnLauncherToggleChanged"
-                                              Unchecked="OnLauncherToggleChanged" />
+                                <CheckBox x:Name="CharItemEnabledCheckBox"
+                                          Content="Enable Item / Passive Timer"
+                                          Style="{StaticResource KerkenezToggleSwitchStyle}"
+                                          Margin="0,0,0,7"
+                                          Checked="OnCharEditorToggleChanged"
+                                          Unchecked="OnCharEditorToggleChanged" />
 
-                                    <CheckBox x:Name="AutoExitCheckBox"
-                                              Content="Auto-exit when Genshin closes"
-                                              Style="{StaticResource KerkenezToggleSwitchStyle}"
-                                              Checked="OnLauncherToggleChanged"
-                                              Unchecked="OnLauncherToggleChanged" />
-                                    <TextBlock Text="Default is Off — stays quietly in the system tray."
-                                               Foreground="{StaticResource TextMutedBrush}"
-                                               FontSize="10.5"
-                                               Margin="0,3,0,0" />
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Global Hotkey Card -->
-                            <Border Style="{StaticResource KerkenezCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="Global Flyout Shortcut"
-                                               Foreground="{StaticResource TextPrimaryBrush}"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Margin="0,0,0,8" />
-
-                                    <CheckBox x:Name="HotkeyEnabledCheckBox"
-                                              Content="Enable global toggle hotkey"
-                                              Style="{StaticResource KerkenezToggleSwitchStyle}"
-                                              Margin="0,0,0,8"
-                                              Checked="OnHotkeyToggleChanged"
-                                              Unchecked="OnHotkeyToggleChanged" />
-
+                                <StackPanel x:Name="CharItemPanel" Visibility="Collapsed" Margin="0,0,0,9">
+                                    <TextBlock Text="Item / Passive Name" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                    <TextBox x:Name="CharItemNameTextBox" Style="{StaticResource KerkenezTextBoxStyle}" Margin="0,0,0,7" />
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <Button x:Name="HotkeyCaptureButton"
-                                                Grid.Column="0"
-                                                Content="Ctrl + Alt + G"
-                                                Style="{StaticResource FrostedButtonStyle}"
-                                                Margin="0,0,6,0"
-                                                Click="OnHotkeyCaptureClick" />
-                                        <Button Grid.Column="1"
-                                                Content="Reset"
-                                                Style="{StaticResource FrostedButtonStyle}"
-                                                Padding="10,5"
-                                                Click="OnHotkeyResetClick" />
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Off-Field Arm (s)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                            <TextBox x:Name="CharItemArmTextBox" Style="{StaticResource KerkenezTextBoxStyle}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="On-Field Lasting (s)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                            <TextBox x:Name="CharItemLastTextBox" Style="{StaticResource KerkenezTextBoxStyle}" />
+                                        </StackPanel>
                                     </Grid>
-
-                                    <TextBlock x:Name="HotkeyStatusText"
-                                               Text="Active"
-                                               Foreground="{StaticResource SuccessBrush}"
-                                               FontSize="11"
-                                               Margin="0,6,0,0"
-                                               TextWrapping="Wrap" />
                                 </StackPanel>
-                            </Border>
-                        </StackPanel>
+
+                                <Border Height="1" Background="{StaticResource SubtleBorderBrush}" Margin="0,0,0,9" />
+
+                                <TextBlock Text="White Box Display Preference" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,4" />
+                                <ComboBox x:Name="CharWhiteBoxModeComboBox"
+                                          Style="{StaticResource KerkenezComboBoxStyle}"
+                                          DisplayMemberPath="Label"
+                                          SelectedValuePath="Mode"
+                                          Margin="0,0,0,7"
+                                          SelectionChanged="OnCharWhiteBoxModeChanged" />
+
+                                <StackPanel x:Name="CharPriorityPanel" Margin="0,0,0,10" />
+
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
+                                    <Button Content="Cancel"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="12,6"
+                                            Margin="0,0,6,0"
+                                            Click="OnCancelCharacterEditClick" />
+                                    <Button Content="Save Character"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Padding="12,6"
+                                            Click="OnSaveCharacterEditClick" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
-                </Grid>
+
+                    <!-- OVERLAY TAB -->
+                    <StackPanel x:Name="PanelOverlay" Visibility="Collapsed">
+                        <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9">
+                            <StackPanel>
+                                <TextBlock Text="Live Window Telemetry"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold" />
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="105" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="21" />
+                                        <RowDefinition Height="21" />
+                                        <RowDefinition Height="21" />
+                                        <RowDefinition Height="21" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Process" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" />
+                                    <TextBlock x:Name="TelProcess" Grid.Row="0" Grid.Column="1" Text="—" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5" />
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Focus" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" />
+                                    <TextBlock x:Name="TelFocus" Grid.Row="1" Grid.Column="1" Text="Not focused" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Client Area" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" />
+                                    <TextBlock x:Name="TelClientRect" Grid.Row="2" Grid.Column="1" Text="—" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5" />
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Aspect Ratio" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" />
+                                    <TextBlock x:Name="TelAspect" Grid.Row="3" Grid.Column="1" Text="—" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource KerkenezCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Auto-Fit HUD Overlay"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="Resolution- and DPI-independent white-box detection (Phase 4, KT-178) and click-through 1:1 boxes + E/Q strips (Phase 6, KT-180) will appear here."
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           FontSize="11.5"
+                                           Margin="0,4,0,0"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- MACROS TAB -->
+                    <StackPanel x:Name="PanelMacros" Visibility="Collapsed">
+                        <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9"
+                                Background="{StaticResource WarningSoftBgBrush}"
+                                BorderBrush="{StaticResource WarningBorderBrush}">
+                            <StackPanel>
+                                <TextBlock Text="Terms of Service Notice"
+                                           Foreground="{StaticResource WarningBrush}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="The optional native C# macro engine (Phase 7, KT-181) will ship disabled by default with randomized timing jitter. Synthesized inputs carry non-zero HoYoverse ToS risk, unlike the passive overlay."
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="11"
+                                           Margin="0,3,0,0"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource KerkenezCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Native Macro Engine"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="Toggle repeat, hold repeat, and simple sequence macros with visual key capture will be added in Phase 7 (KT-181)."
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           FontSize="11.5"
+                                           Margin="0,4,0,0"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- SETTINGS TAB -->
+                    <StackPanel x:Name="PanelSettings" Visibility="Collapsed">
+                        <!-- Launcher Card -->
+                        <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9">
+                            <StackPanel>
+                                <TextBlock Text="Genshin Launcher"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,8" />
+
+                                <TextBlock Text="Executable Path"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           FontSize="11"
+                                           Margin="0,0,0,4" />
+
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="GamePathTextBox"
+                                             Grid.Column="0"
+                                             Style="{StaticResource KerkenezTextBoxStyle}"
+                                             Margin="0,0,6,0"
+                                             TextChanged="OnLauncherFieldChanged" />
+                                    <Button Grid.Column="1"
+                                            Content="Browse..."
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="10,5"
+                                            Click="OnBrowseGamePathClick" />
+                                </Grid>
+
+                                <Button Content="Auto-Detect Install"
+                                        Style="{StaticResource FrostedButtonStyle}"
+                                        HorizontalAlignment="Left"
+                                        Padding="9,4"
+                                        FontSize="11"
+                                        Margin="0,0,0,10"
+                                        Click="OnAutoDetectPathClick" />
+
+                                <CheckBox x:Name="PopupWindowCheckBox"
+                                          Content="Launch with -popupwindow (Borderless)"
+                                          Style="{StaticResource KerkenezToggleSwitchStyle}"
+                                          Margin="0,0,0,6"
+                                          Checked="OnLauncherToggleChanged"
+                                          Unchecked="OnLauncherToggleChanged" />
+
+                                <Border Background="{StaticResource WarningSoftBgBrush}"
+                                        BorderBrush="{StaticResource WarningBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="7"
+                                        Padding="9,6"
+                                        Margin="0,0,0,10">
+                                    <TextBlock Text="Overlays require borderless windowed or windowed mode. Exclusive fullscreen hides topmost overlays."
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               FontSize="11"
+                                               TextWrapping="Wrap" />
+                                </Border>
+
+                                <TextBlock Text="Extra Launch Arguments (optional)"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           FontSize="11"
+                                           Margin="0,0,0,4" />
+                                <TextBox x:Name="ExtraArgsTextBox"
+                                         Style="{StaticResource KerkenezTextBoxStyle}"
+                                         Margin="0,0,0,10"
+                                         TextChanged="OnLauncherFieldChanged" />
+
+                                <CheckBox x:Name="AutoLaunchCheckBox"
+                                          Content="Auto-launch Genshin when app starts"
+                                          Style="{StaticResource KerkenezToggleSwitchStyle}"
+                                          Margin="0,0,0,8"
+                                          Checked="OnLauncherToggleChanged"
+                                          Unchecked="OnLauncherToggleChanged" />
+
+                                <CheckBox x:Name="AutoExitCheckBox"
+                                          Content="Auto-exit when Genshin closes"
+                                          Style="{StaticResource KerkenezToggleSwitchStyle}"
+                                          Checked="OnLauncherToggleChanged"
+                                          Unchecked="OnLauncherToggleChanged" />
+                                <TextBlock Text="Default is Off — stays quietly in the system tray."
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           FontSize="10.5"
+                                           Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Combat Keybinds Card -->
+                        <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="Combat Keybinds"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center" />
+                                    <Button Grid.Column="1"
+                                            Content="Reset"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="9,3"
+                                            FontSize="11"
+                                            Click="OnResetCombatKeybindsClick" />
+                                </Grid>
+
+                                <UniformGrid Rows="3" Columns="2" Margin="0,0,0,9">
+                                    <StackPanel Margin="0,0,5,7">
+                                        <TextBlock Text="Slot 1" Foreground="{StaticResource TextSecondaryBrush}" FontSize="10.5" Margin="0,0,0,2" />
+                                        <Button x:Name="BindSlot1Button" Style="{StaticResource FrostedButtonStyle}" Padding="8,5" Tag="Slot1" Click="OnCombatKeybindCaptureClick" />
+                                    </StackPanel>
+                                    <StackPanel Margin="5,0,0,7">
+                                        <TextBlock Text="Slot 2" Foreground="{StaticResource TextSecondaryBrush}" FontSize="10.5" Margin="0,0,0,2" />
+                                        <Button x:Name="BindSlot2Button" Style="{StaticResource FrostedButtonStyle}" Padding="8,5" Tag="Slot2" Click="OnCombatKeybindCaptureClick" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,5,7">
+                                        <TextBlock Text="Slot 3" Foreground="{StaticResource TextSecondaryBrush}" FontSize="10.5" Margin="0,0,0,2" />
+                                        <Button x:Name="BindSlot3Button" Style="{StaticResource FrostedButtonStyle}" Padding="8,5" Tag="Slot3" Click="OnCombatKeybindCaptureClick" />
+                                    </StackPanel>
+                                    <StackPanel Margin="5,0,0,7">
+                                        <TextBlock Text="Slot 4" Foreground="{StaticResource TextSecondaryBrush}" FontSize="10.5" Margin="0,0,0,2" />
+                                        <Button x:Name="BindSlot4Button" Style="{StaticResource FrostedButtonStyle}" Padding="8,5" Tag="Slot4" Click="OnCombatKeybindCaptureClick" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,5,0">
+                                        <TextBlock Text="Skill (E)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="10.5" Margin="0,0,0,2" />
+                                        <Button x:Name="BindSkillEButton" Style="{StaticResource FrostedButtonStyle}" Padding="8,5" Tag="SkillE" Click="OnCombatKeybindCaptureClick" />
+                                    </StackPanel>
+                                    <StackPanel Margin="5,0,0,0">
+                                        <TextBlock Text="Burst (Q)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="10.5" Margin="0,0,0,2" />
+                                        <Button x:Name="BindBurstQButton" Style="{StaticResource FrostedButtonStyle}" Padding="8,5" Tag="BurstQ" Click="OnCombatKeybindCaptureClick" />
+                                    </StackPanel>
+                                </UniformGrid>
+
+                                <CheckBox x:Name="AltInstantBurstCheckBox"
+                                          Content="Alt + Slot triggers Instant Burst (Q)"
+                                          Style="{StaticResource KerkenezToggleSwitchStyle}"
+                                          Checked="OnAltInstantBurstToggleChanged"
+                                          Unchecked="OnAltInstantBurstToggleChanged" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Global Hotkey Card -->
+                        <Border Style="{StaticResource KerkenezCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Global Flyout Shortcut"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,8" />
+
+                                <CheckBox x:Name="HotkeyEnabledCheckBox"
+                                          Content="Enable global toggle hotkey"
+                                          Style="{StaticResource KerkenezToggleSwitchStyle}"
+                                          Margin="0,0,0,8"
+                                          Checked="OnHotkeyToggleChanged"
+                                          Unchecked="OnHotkeyToggleChanged" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="HotkeyCaptureButton"
+                                            Grid.Column="0"
+                                            Content="Ctrl + Alt + G"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Margin="0,0,6,0"
+                                            Click="OnHotkeyCaptureClick" />
+                                    <Button Grid.Column="1"
+                                            Content="Reset"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="10,5"
+                                            Click="OnHotkeyResetClick" />
+                                </Grid>
+
+                                <TextBlock x:Name="HotkeyStatusText"
+                                           Text="Active"
+                                           Foreground="{StaticResource SuccessBrush}"
+                                           FontSize="11"
+                                           Margin="0,6,0,0"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
             </ScrollViewer>
 
             <!-- Footer -->
-            <Border Grid.Row="3"
+            <Border Grid.Row="4"
                     Background="{StaticResource HeaderSurfaceBrush}"
                     BorderBrush="{StaticResource SubtleBorderBrush}"
                     BorderThickness="0,1,0,0"
