@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>GenshinOverlayLauncher</AssemblyName>
+    <RootNamespace>GenshinOverlay.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Title>Kerkenez Genshin Overlay &amp; Launcher</Title>
+    <Description>Lightweight system-tray launcher, click-through party HUD timer overlay, and optional native macro engine for Genshin Impact.</Description>
+
+    <!-- GC & Low-Memory Runtime Optimization -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
+    <TieredCompilation>true</TieredCompilation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GenshinOverlay.Core\GenshinOverlay.Core.csproj" />
+  </ItemGroup>
+</Project>

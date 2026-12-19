@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GenshinOverlay.Core/GenshinOverlay.Core.csproj" />
+    <Project Path="src/GenshinOverlay.App/GenshinOverlay.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GenshinOverlay.Tests/GenshinOverlay.Tests.csproj" />
+  </Folder>
+</Solution>
