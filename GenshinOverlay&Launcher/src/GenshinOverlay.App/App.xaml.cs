@@ -20,6 +20,7 @@ public partial class App : Application
     private TrayHostService? _trayHost;
     private GameProcessMonitor? _gameMonitor;
     private CombatSessionController? _combatController;
+    private HudDetectionController? _hudController;
     private FlyoutWindow? _flyoutWindow;
     private bool _isShuttingDown;
 
@@ -45,12 +46,30 @@ public partial class App : Application
         _combatController.SyncTeamAndKeybinds(_config);
         _combatController.Start();
 
+        _hudController = new HudDetectionController(_config, Dispatcher);
+        _hudController.CalibrationSaved += () =>
+        {
+            try
+            {
+                _configStore.Save(_config);
+            }
+            catch
+            {
+                // Ignore transient disk write failures during periodic calibration cache saves.
+            }
+        };
+
         _flyoutWindow = new FlyoutWindow(
             _config,
             _configStore,
             GameLauncherService.Launch,
             hotkey => _trayHost.ApplyHotkey(hotkey),
             () => _trayHost.UnregisterHotkey(),
+            hotkey => _trayHost.ApplyRedetectHotkey(hotkey),
+            () => _trayHost.UnregisterRedetectHotkey(),
+            () => _hudController.ForceRedetectNow(),
+            () => _hudController.ClearCache(),
+            () => _hudController.CacheEntryCount,
             () => _combatController.SyncTeamAndKeybinds(_config),
             () => _combatController.GetCurrentSnapshot(),
             () => _combatController.IsHookActive,
@@ -58,13 +77,22 @@ public partial class App : Application
             RequestExit);
 
         _flyoutWindow.IsVisibleChanged += (_, _) => _combatController.SetFlyoutOpen(_flyoutWindow.IsVisible);
+        _hudController.HudStateChanged += result => Dispatcher.Invoke(() => _flyoutWindow.UpdateHudDetectionState(result));
 
         var (hotkeyOk, hotkeyErr) = _trayHost.ApplyHotkey(_config.FlyoutHotkey);
         _flyoutWindow.SetHotkeyStatus(hotkeyOk, hotkeyErr);
 
+        var (redetectOk, redetectErr) = _trayHost.ApplyRedetectHotkey(_config.RedetectHudHotkey);
+        _flyoutWindow.SetRedetectHotkeyStatus(redetectOk, redetectErr);
+
         _trayHost.TrayLeftClicked += (x, y) => Dispatcher.Invoke(() => _flyoutWindow.ToggleFlyout(x, y));
         _trayHost.TrayRightClicked += (x, y) => Dispatcher.Invoke(() => _flyoutWindow.ToggleFlyout(x, y));
         _trayHost.HotkeyPressed += () => Dispatcher.Invoke(() => _flyoutWindow.ToggleFlyout());
+        _trayHost.RedetectHotkeyPressed += () => Dispatcher.Invoke(() =>
+        {
+            var res = _hudController.ForceRedetectNow();
+            _flyoutWindow.UpdateHudDetectionState(res);
+        });
 
         SetupShowEventListener();
 
@@ -73,8 +101,9 @@ public partial class App : Application
         _gameMonitor.GameExited += OnGameExited;
         _gameMonitor.Start();
 
-        // Sync initial UI state, hook gate, and tooltip.
+        // Sync initial UI state, hook gate, HUD detector, and tooltip.
         OnGameStateChanged(_gameMonitor.Current);
+        _flyoutWindow.UpdateHudDetectionState(_hudController.Current);
 
         if (_config.Launcher.AutoLaunchGameOnStartup && !_gameMonitor.Current.IsRunning)
         {
@@ -89,6 +118,7 @@ public partial class App : Application
     private void OnGameStateChanged(GameProcessSnapshot snapshot)
     {
         _combatController?.SetGameFocused(snapshot.IsForeground);
+        _hudController?.UpdateGameSnapshot(snapshot);
         _flyoutWindow?.UpdateGameState(snapshot);
 
         var tip = snapshot.Status switch
@@ -162,6 +192,7 @@ public partial class App : Application
         _showEvent?.Dispose();
 
         _gameMonitor?.Dispose();
+        _hudController?.Dispose();
         _combatController?.Dispose();
         _trayHost?.Dispose();
         _flyoutWindow?.Close();

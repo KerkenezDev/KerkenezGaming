@@ -11,18 +11,21 @@ internal sealed class TrayHostService : IDisposable
 {
     private const uint TrayIconId = 1001;
     private const int FlyoutHotkeyId = 9001;
+    private const int RedetectHudHotkeyId = 9002;
 
     private HwndSource? _hwndSource;
     private Win32Interop.NOTIFYICONDATAW _nid;
     private nint _hIcon;
     private uint _taskbarCreatedMessage;
     private bool _hotkeyRegistered;
+    private bool _redetectHotkeyRegistered;
     private bool _iconAdded;
     private bool _disposed;
 
     public event Action<int, int>? TrayLeftClicked;
     public event Action<int, int>? TrayRightClicked;
     public event Action? HotkeyPressed;
+    public event Action? RedetectHotkeyPressed;
 
     public void Initialize(string initialTooltip)
     {
@@ -106,13 +109,65 @@ internal sealed class TrayHostService : IDisposable
         }
     }
 
+    public (bool Success, string? Error) ApplyRedetectHotkey(HotkeyConfig config)
+    {
+        UnregisterRedetectHotkey();
+
+        if (_disposed || _hwndSource is null || !config.Enabled)
+        {
+            return (true, null);
+        }
+
+        if (!config.IsValid)
+        {
+            return (false, "Select a non-modifier key for the shortcut.");
+        }
+
+        var ok = Win32Interop.RegisterHotKey(
+            _hwndSource.Handle,
+            RedetectHudHotkeyId,
+            (uint)config.Modifiers | Win32Interop.MOD_NOREPEAT,
+            (uint)config.VirtualKey);
+
+        if (!ok)
+        {
+            var err = Marshal.GetLastWin32Error();
+            return (false, err == 1409
+                ? "Shortcut is already in use by another app."
+                : $"Could not register shortcut (Win32 error {err}).");
+        }
+
+        _redetectHotkeyRegistered = true;
+        return (true, null);
+    }
+
+    public void UnregisterRedetectHotkey()
+    {
+        if (_redetectHotkeyRegistered && _hwndSource is not null)
+        {
+            Win32Interop.UnregisterHotKey(_hwndSource.Handle, RedetectHudHotkeyId);
+            _redetectHotkeyRegistered = false;
+        }
+    }
+
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
-        if (msg == Win32Interop.WM_HOTKEY && wParam.ToInt32() == FlyoutHotkeyId)
+        if (msg == Win32Interop.WM_HOTKEY)
         {
-            HotkeyPressed?.Invoke();
-            handled = true;
-            return nint.Zero;
+            var id = wParam.ToInt32();
+            if (id == FlyoutHotkeyId)
+            {
+                HotkeyPressed?.Invoke();
+                handled = true;
+                return nint.Zero;
+            }
+
+            if (id == RedetectHudHotkeyId)
+            {
+                RedetectHotkeyPressed?.Invoke();
+                handled = true;
+                return nint.Zero;
+            }
         }
 
         if (msg == Win32Interop.WM_TRAYICON)
@@ -234,6 +289,7 @@ internal sealed class TrayHostService : IDisposable
 
         _disposed = true;
         UnregisterHotkey();
+        UnregisterRedetectHotkey();
 
         if (_iconAdded && _hwndSource is not null)
         {

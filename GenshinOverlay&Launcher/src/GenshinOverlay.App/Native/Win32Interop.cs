@@ -46,6 +46,10 @@ internal static class Win32Interop
     public const int DWMWA_BORDER_COLOR = 34;
     public const int DWMWCP_ROUND = 2;
 
+    public const uint SRCCOPY = 0x00CC0020;
+    public const uint BI_RGB = 0;
+    public const uint DIB_RGB_COLORS = 0;
+
     public delegate void WinEventDelegate(
         nint hWinEventHook,
         uint eventType,
@@ -65,6 +69,28 @@ internal static class Win32Interop
         public uint flags;
         public uint time;
         public nuint dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BITMAPINFOHEADER
+    {
+        public uint biSize;
+        public int biWidth;
+        public int biHeight;
+        public ushort biPlanes;
+        public ushort biBitCount;
+        public uint biCompression;
+        public uint biSizeImage;
+        public int biXPelsPerMeter;
+        public int biYPelsPerMeter;
+        public uint biClrUsed;
+        public uint biClrImportant;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BITMAPINFO
+    {
+        public BITMAPINFOHEADER bmiHeader;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -206,4 +232,53 @@ internal static class Win32Interop
 
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
+    public static extern nint GetDC(nint hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern int ReleaseDC(nint hWnd, nint hDC);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetDpiForWindow(nint hwnd);
+
+    [DllImport("gdi32.dll")]
+    public static extern nint CreateCompatibleDC(nint hdc);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DeleteDC(nint hdc);
+
+    [DllImport("gdi32.dll")]
+    public static extern nint CreateCompatibleBitmap(nint hdc, int nWidth, int nHeight);
+
+    [DllImport("gdi32.dll")]
+    public static extern nint SelectObject(nint hdc, nint hObject);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DeleteObject(nint hObject);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool BitBlt(
+        nint hdcDest,
+        int nXDest,
+        int nYDest,
+        int nWidth,
+        int nHeight,
+        nint hdcSrc,
+        int nXSrc,
+        int nYSrc,
+        uint dwRop);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    public static extern int GetDIBits(
+        nint hdc,
+        nint hbmp,
+        uint uStartScan,
+        uint cScanLines,
+        [Out] byte[] lpvBits,
+        ref BITMAPINFO lpbi,
+        uint uUsage);
 }

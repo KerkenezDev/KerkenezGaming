@@ -82,8 +82,15 @@ public sealed class AppConfigStore
     {
         config.Launcher ??= new LauncherSettings();
         config.FlyoutHotkey ??= HotkeyConfig.DefaultFlyout;
+        config.RedetectHudHotkey ??= new HotkeyConfig
+        {
+            Enabled = true,
+            Modifiers = HotkeyModifiers.Control | HotkeyModifiers.Alt,
+            VirtualKey = 0x52
+        };
         config.CombatKeybinds ??= new CombatKeybindSettings();
         config.CombatKeybinds.Normalize();
+        config.HudCalibrationCache ??= [];
 
         config.Characters ??= [];
         var validCharacterIds = new HashSet<string>(StringComparer.Ordinal);

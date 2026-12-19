@@ -572,13 +572,93 @@
 
                         <Border Style="{StaticResource KerkenezCardStyle}">
                             <StackPanel>
-                                <TextBlock Text="Auto-Fit HUD Overlay"
-                                           Foreground="{StaticResource TextPrimaryBrush}"
-                                           FontSize="13"
-                                           FontWeight="SemiBold" />
-                                <TextBlock Text="Resolution- and DPI-independent white-box detection (Phase 4, KT-178) and click-through 1:1 boxes + E/Q strips (Phase 6, KT-180) will appear here."
-                                           Foreground="{StaticResource TextSecondaryBrush}"
-                                           FontSize="11.5"
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="HUD Detection &amp; Calibration"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center" />
+                                    <Border x:Name="HudBadgeBorder"
+                                            Grid.Column="1"
+                                            Padding="7,2"
+                                            CornerRadius="6"
+                                            Background="#1EFFFFFF">
+                                        <TextBlock x:Name="HudBadgeText"
+                                                   Text="Idle"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   FontSize="10.5"
+                                                   FontWeight="SemiBold" />
+                                    </Border>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="105" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="20" />
+                                        <RowDefinition Height="20" />
+                                        <RowDefinition Height="20" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Calibration" Foreground="{StaticResource TextMutedBrush}" FontSize="11" />
+                                    <TextBlock x:Name="HudCacheStatusText" Grid.Row="0" Grid.Column="1" Text="Not calibrated" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11" />
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Box Geometry" Foreground="{StaticResource TextMutedBrush}" FontSize="11" />
+                                    <TextBlock x:Name="HudBoxGeometryText" Grid.Row="1" Grid.Column="1" Text="—" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11" />
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="DPI Scale" Foreground="{StaticResource TextMutedBrush}" FontSize="11" />
+                                    <TextBlock x:Name="HudDpiText" Grid.Row="2" Grid.Column="1" Text="—" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11" />
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <Button Content="Re-detect HUD"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Padding="11,5"
+                                            FontSize="11.5"
+                                            Margin="0,0,6,0"
+                                            Click="OnRedetectHudClick" />
+                                    <Button Content="Clear Cache"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="10,5"
+                                            FontSize="11.5"
+                                            Click="OnClearHudCacheClick" />
+                                </StackPanel>
+
+                                <CheckBox x:Name="RedetectHotkeyEnabledCheckBox"
+                                          Content="Enable Re-detect HUD hotkey"
+                                          Style="{StaticResource KerkenezToggleSwitchStyle}"
+                                          Margin="0,0,0,6"
+                                          Checked="OnRedetectHotkeyToggleChanged"
+                                          Unchecked="OnRedetectHotkeyToggleChanged" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="RedetectHotkeyCaptureButton"
+                                            Grid.Column="0"
+                                            Content="Ctrl + Alt + R"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Margin="0,0,6,0"
+                                            Click="OnRedetectHotkeyCaptureClick" />
+                                    <Button Grid.Column="1"
+                                            Content="Reset"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="10,5"
+                                            Click="OnRedetectHotkeyResetClick" />
+                                </Grid>
+                                <TextBlock x:Name="RedetectHotkeyStatusText"
+                                           Text="Active"
+                                           Foreground="{StaticResource SuccessBrush}"
+                                           FontSize="10.5"
                                            Margin="0,4,0,0"
                                            TextWrapping="Wrap" />
                             </StackPanel>

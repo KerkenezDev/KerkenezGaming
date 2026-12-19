@@ -14,6 +14,7 @@ using GenshinOverlay.Core.Launcher;
 using GenshinOverlay.Core.Layout;
 using GenshinOverlay.Core.Models;
 using GenshinOverlay.Core.Monitoring;
+using GenshinOverlay.Core.Vision;
 using Microsoft.Win32;
 
 namespace GenshinOverlay.App.UI;
@@ -38,6 +39,11 @@ public partial class FlyoutWindow : Window
     private readonly Func<LauncherSettings, (bool Success, string Message)> _launchAction;
     private readonly Func<HotkeyConfig, (bool Success, string? Error)> _applyHotkeyAction;
     private readonly Action _suspendHotkeyAction;
+    private readonly Func<HotkeyConfig, (bool Success, string? Error)> _applyRedetectHotkeyAction;
+    private readonly Action _suspendRedetectHotkeyAction;
+    private readonly Func<HudDetectionResult> _redetectHudAction;
+    private readonly Action _clearHudCacheAction;
+    private readonly Func<int> _getHudCacheCount;
     private readonly Action _onCombatConfigChanged;
     private readonly Func<CombatEngineSnapshot> _getCombatSnapshot;
     private readonly Func<bool> _isHookActive;
@@ -49,6 +55,7 @@ public partial class FlyoutWindow : Window
     private bool _loadingControls;
     private bool _suppressDeactivate;
     private bool _capturingHotkey;
+    private bool _capturingRedetectHotkey;
     private string? _capturingCombatBindTag;
     private bool _creatingNewTeam;
     private string? _editingCharacterId;
@@ -66,6 +73,11 @@ public partial class FlyoutWindow : Window
         Func<LauncherSettings, (bool Success, string Message)> launchAction,
         Func<HotkeyConfig, (bool Success, string? Error)> applyHotkeyAction,
         Action suspendHotkeyAction,
+        Func<HotkeyConfig, (bool Success, string? Error)> applyRedetectHotkeyAction,
+        Action suspendRedetectHotkeyAction,
+        Func<HudDetectionResult> redetectHudAction,
+        Action clearHudCacheAction,
+        Func<int> getHudCacheCount,
         Action onCombatConfigChanged,
         Func<CombatEngineSnapshot> getCombatSnapshot,
         Func<bool> isHookActive,
@@ -80,6 +92,11 @@ public partial class FlyoutWindow : Window
         _launchAction = launchAction;
         _applyHotkeyAction = applyHotkeyAction;
         _suspendHotkeyAction = suspendHotkeyAction;
+        _applyRedetectHotkeyAction = applyRedetectHotkeyAction;
+        _suspendRedetectHotkeyAction = suspendRedetectHotkeyAction;
+        _redetectHudAction = redetectHudAction;
+        _clearHudCacheAction = clearHudCacheAction;
+        _getHudCacheCount = getHudCacheCount;
         _onCombatConfigChanged = onCombatConfigChanged;
         _getCombatSnapshot = getCombatSnapshot;
         _isHookActive = isHookActive;
@@ -127,7 +144,7 @@ public partial class FlyoutWindow : Window
 
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
-        if (!_capturingHotkey && _capturingCombatBindTag is null)
+        if (!_capturingHotkey && !_capturingRedetectHotkey && _capturingCombatBindTag is null)
         {
             return nint.Zero;
         }
@@ -146,6 +163,10 @@ public partial class FlyoutWindow : Window
             if (_capturingHotkey)
             {
                 HandleHotkeyCaptureVirtualKey(vk);
+            }
+            else if (_capturingRedetectHotkey)
+            {
+                HandleRedetectHotkeyCaptureVirtualKey(vk);
             }
             else if (_capturingCombatBindTag is not null)
             {
@@ -213,6 +234,65 @@ public partial class FlyoutWindow : Window
         }
     }
 
+    public void SetRedetectHotkeyStatus(bool success, string? error)
+    {
+        if (!_config.RedetectHudHotkey.Enabled)
+        {
+            RedetectHotkeyStatusText.Text = "Disabled";
+            RedetectHotkeyStatusText.Foreground = (Brush)FindResource("TextMutedBrush");
+            return;
+        }
+
+        if (success)
+        {
+            RedetectHotkeyStatusText.Text = $"Registered: {_config.RedetectHudHotkey.FormatDisplayString()}";
+            RedetectHotkeyStatusText.Foreground = (Brush)FindResource("SuccessBrush");
+        }
+        else
+        {
+            RedetectHotkeyStatusText.Text = error ?? "Could not register hotkey.";
+            RedetectHotkeyStatusText.Foreground = (Brush)FindResource("DangerBrush");
+        }
+    }
+
+    public void UpdateHudDetectionState(HudDetectionResult result)
+    {
+        var cacheCount = _getHudCacheCount();
+        if (result.IsHudVisible)
+        {
+            if (result.IsPartialPartyWarning)
+            {
+                HudBadgeText.Text = $"Partial ({result.SlotBoxes.Count})";
+                HudBadgeText.Foreground = (Brush)FindResource("WarningBrush");
+                HudBadgeBorder.Background = (Brush)FindResource("WarningSoftBgBrush");
+            }
+            else
+            {
+                HudBadgeText.Text = $"Visible ({result.SlotBoxes.Count}/4)";
+                HudBadgeText.Foreground = (Brush)FindResource("SuccessBrush");
+                HudBadgeBorder.Background = new SolidColorBrush(Color.FromArgb(0x28, 0x34, 0xD3, 0x99));
+            }
+
+            HudCacheStatusText.Text = result.FromCache
+                ? $"Cached snap-in ({cacheCount} saved)"
+                : $"Live detected ({cacheCount} saved)";
+
+            var firstBox = result.SlotBoxes.Values.FirstOrDefault();
+            var activeText = result.DetectedActiveSlot is PartySlotIndex a ? $"  •  Active #{(int)a}" : string.Empty;
+            HudBoxGeometryText.Text = firstBox.IsEmpty ? "—" : $"{firstBox.Width}×{firstBox.Height} px{activeText}";
+            HudDpiText.Text = $"{Math.Round(result.DpiScale * 100)}%";
+        }
+        else
+        {
+            HudBadgeText.Text = result.ClientRect.IsEmpty ? "Waiting" : "Auto-Hidden";
+            HudBadgeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+            HudBadgeBorder.Background = new SolidColorBrush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF));
+            HudCacheStatusText.Text = cacheCount == 0 ? "Not calibrated" : $"{cacheCount} cached resolution(s)";
+            HudBoxGeometryText.Text = "—";
+            HudDpiText.Text = result.ClientRect.IsEmpty ? "—" : $"{Math.Round(result.DpiScale * 100)}%";
+        }
+    }
+
     public void ToggleFlyout(int? cursorScreenX = null, int? cursorScreenY = null)
     {
         if (IsVisible)
@@ -270,6 +350,13 @@ public partial class FlyoutWindow : Window
             SetHotkeyStatus(ok, err);
         }
 
+        if (_capturingRedetectHotkey)
+        {
+            StopRedetectHotkeyCapture();
+            var (ok, err) = _applyRedetectHotkeyAction(_config.RedetectHudHotkey);
+            SetRedetectHotkeyStatus(ok, err);
+        }
+
         StopCombatKeybindCapture();
         Hide();
     }
@@ -295,6 +382,9 @@ public partial class FlyoutWindow : Window
 
             HotkeyEnabledCheckBox.IsChecked = _config.FlyoutHotkey.Enabled;
             HotkeyCaptureButton.Content = _config.FlyoutHotkey.FormatDisplayString();
+
+            RedetectHotkeyEnabledCheckBox.IsChecked = _config.RedetectHudHotkey.Enabled;
+            RedetectHotkeyCaptureButton.Content = _config.RedetectHudHotkey.FormatDisplayString();
 
             RefreshCombatKeybindButtons();
         }
@@ -749,7 +839,7 @@ public partial class FlyoutWindow : Window
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_capturingHotkey || _capturingCombatBindTag is not null)
+        if (_capturingHotkey || _capturingRedetectHotkey || _capturingCombatBindTag is not null)
         {
             // Handled reliably at the Win32 WndProc level (supports Alt/SysKey and prevents double processing).
             e.Handled = true;
@@ -818,6 +908,115 @@ public partial class FlyoutWindow : Window
     {
         _capturingHotkey = false;
         HotkeyCaptureButton.Content = _config.FlyoutHotkey.FormatDisplayString();
+    }
+
+    private void HandleRedetectHotkeyCaptureVirtualKey(int vk)
+    {
+        if (vk == Win32Interop.VK_ESCAPE)
+        {
+            StopRedetectHotkeyCapture();
+            var (cancelOk, cancelErr) = _applyRedetectHotkeyAction(_config.RedetectHudHotkey);
+            SetRedetectHotkeyStatus(cancelOk, cancelErr);
+            return;
+        }
+
+        if (HotkeyConfig.IsModifierVirtualKey(vk))
+        {
+            return;
+        }
+
+        var mods = HotkeyModifiers.None;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_CONTROL) < 0) mods |= HotkeyModifiers.Control;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_MENU) < 0) mods |= HotkeyModifiers.Alt;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_SHIFT) < 0) mods |= HotkeyModifiers.Shift;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_LWIN) < 0 || Win32Interop.GetKeyState(Win32Interop.VK_RWIN) < 0)
+        {
+            mods |= HotkeyModifiers.Win;
+        }
+
+        _config.RedetectHudHotkey.Modifiers = mods;
+        _config.RedetectHudHotkey.VirtualKey = vk;
+        _config.RedetectHudHotkey.Enabled = true;
+
+        _loadingControls = true;
+        RedetectHotkeyEnabledCheckBox.IsChecked = true;
+        _loadingControls = false;
+
+        StopRedetectHotkeyCapture();
+        SaveConfig();
+        var (ok, err) = _applyRedetectHotkeyAction(_config.RedetectHudHotkey);
+        SetRedetectHotkeyStatus(ok, err);
+    }
+
+    private void StopRedetectHotkeyCapture()
+    {
+        _capturingRedetectHotkey = false;
+        RedetectHotkeyCaptureButton.Content = _config.RedetectHudHotkey.FormatDisplayString();
+    }
+
+    private void OnRedetectHudClick(object sender, RoutedEventArgs e)
+    {
+        var result = _redetectHudAction();
+        UpdateHudDetectionState(result);
+        ShowLaunchFeedback(
+            result.IsHudVisible,
+            result.IsHudVisible
+                ? $"Detected {result.SlotBoxes.Count} slot(s){(result.IsPartialPartyWarning ? " (partial party warning)" : string.Empty)}."
+                : "Party HUD not visible in current frame. Switch to overworld view in borderless/windowed mode.");
+    }
+
+    private void OnClearHudCacheClick(object sender, RoutedEventArgs e)
+    {
+        _clearHudCacheAction();
+        HudCacheStatusText.Text = "Not calibrated (0 saved)";
+        ShowLaunchFeedback(true, "Cleared cached HUD calibrations.");
+    }
+
+    private void OnRedetectHotkeyToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        _config.RedetectHudHotkey.Enabled = RedetectHotkeyEnabledCheckBox.IsChecked == true;
+        SaveConfig();
+        var (ok, err) = _applyRedetectHotkeyAction(_config.RedetectHudHotkey);
+        SetRedetectHotkeyStatus(ok, err);
+    }
+
+    private void OnRedetectHotkeyCaptureClick(object sender, RoutedEventArgs e)
+    {
+        StopCombatKeybindCapture();
+        if (_capturingHotkey)
+        {
+            StopHotkeyCapture();
+            var (ok, err) = _applyHotkeyAction(_config.FlyoutHotkey);
+            SetHotkeyStatus(ok, err);
+        }
+
+        _suspendRedetectHotkeyAction();
+        _capturingRedetectHotkey = true;
+        RedetectHotkeyCaptureButton.Content = "Press keys... (Esc cancels)";
+        RedetectHotkeyStatusText.Text = "Listening for shortcut...";
+        RedetectHotkeyStatusText.Foreground = (Brush)FindResource("AccentHoverBrush");
+        FocusForKeyCapture();
+    }
+
+    private void OnRedetectHotkeyResetClick(object sender, RoutedEventArgs e)
+    {
+        _config.RedetectHudHotkey.Enabled = true;
+        _config.RedetectHudHotkey.Modifiers = HotkeyModifiers.Control | HotkeyModifiers.Alt;
+        _config.RedetectHudHotkey.VirtualKey = 0x52;
+
+        _loadingControls = true;
+        RedetectHotkeyEnabledCheckBox.IsChecked = true;
+        _loadingControls = false;
+
+        StopRedetectHotkeyCapture();
+        SaveConfig();
+        var (ok, err) = _applyRedetectHotkeyAction(_config.RedetectHudHotkey);
+        SetRedetectHotkeyStatus(ok, err);
     }
 
     private void HandleCombatKeybindCaptureVirtualKey(int vk)
@@ -1288,6 +1487,13 @@ public partial class FlyoutWindow : Window
             SetHotkeyStatus(ok, err);
         }
 
+        if (_capturingRedetectHotkey)
+        {
+            StopRedetectHotkeyCapture();
+            var (ok, err) = _applyRedetectHotkeyAction(_config.RedetectHudHotkey);
+            SetRedetectHotkeyStatus(ok, err);
+        }
+
         RefreshCombatKeybindButtons();
         _capturingCombatBindTag = tag;
         btn.Content = "Press key...";
@@ -1397,6 +1603,13 @@ public partial class FlyoutWindow : Window
     private void OnHotkeyCaptureClick(object sender, RoutedEventArgs e)
     {
         StopCombatKeybindCapture();
+        if (_capturingRedetectHotkey)
+        {
+            StopRedetectHotkeyCapture();
+            var (ok, err) = _applyRedetectHotkeyAction(_config.RedetectHudHotkey);
+            SetRedetectHotkeyStatus(ok, err);
+        }
+
         _suspendHotkeyAction();
         _capturingHotkey = true;
         HotkeyCaptureButton.Content = "Press keys... (Esc cancels)";
