@@ -363,8 +363,6 @@ public partial class FlyoutWindow : Window
         }
     }
 
-    private void OnHideButtonClick(object sender, RoutedEventArgs e) => HideFlyout();
-
     private void OnExitAppClick(object sender, RoutedEventArgs e) => _exitAction();
 
     private void OnLauncherFieldChanged(object sender, TextChangedEventArgs e)

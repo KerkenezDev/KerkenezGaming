@@ -1,6 +1,4 @@
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using GenshinOverlay.App.Services;
 using GenshinOverlay.App.UI;
 using GenshinOverlay.Core.Config;
@@ -22,7 +20,6 @@ public partial class App : Application
     private TrayHostService? _trayHost;
     private GameProcessMonitor? _gameMonitor;
     private FlyoutWindow? _flyoutWindow;
-    private ContextMenu? _trayMenu;
     private bool _isShuttingDown;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -50,13 +47,11 @@ public partial class App : Application
             hotkey => _trayHost.ApplyHotkey(hotkey),
             RequestExit);
 
-        _trayMenu = BuildTrayContextMenu();
-
         var (hotkeyOk, hotkeyErr) = _trayHost.ApplyHotkey(_config.FlyoutHotkey);
         _flyoutWindow.SetHotkeyStatus(hotkeyOk, hotkeyErr);
 
         _trayHost.TrayLeftClicked += (x, y) => Dispatcher.Invoke(() => _flyoutWindow.ToggleFlyout(x, y));
-        _trayHost.TrayRightClicked += (_, _) => Dispatcher.Invoke(ShowTrayContextMenu);
+        _trayHost.TrayRightClicked += (x, y) => Dispatcher.Invoke(() => _flyoutWindow.ToggleFlyout(x, y));
         _trayHost.HotkeyPressed += () => Dispatcher.Invoke(() => _flyoutWindow.ToggleFlyout());
 
         SetupShowEventListener();
@@ -77,59 +72,6 @@ public partial class App : Application
                 _flyoutWindow.ShowLaunchFeedback(false, msg);
             }
         }
-    }
-
-    private ContextMenu BuildTrayContextMenu()
-    {
-        var menu = new ContextMenu
-        {
-            Style = (Style)FindResource("KerkenezContextMenuStyle")
-        };
-
-        var itemStyle = (Style)FindResource("KerkenezMenuItemStyle");
-        var sepStyle = (Style)FindResource("KerkenezMenuSeparatorStyle");
-
-        var toggleItem = new MenuItem { Header = "Open / Hide Flyout", Style = itemStyle };
-        toggleItem.Click += (_, _) => _flyoutWindow?.ToggleFlyout();
-
-        var launchItem = new MenuItem { Header = "Launch Genshin", Style = itemStyle };
-        launchItem.Click += (_, _) =>
-        {
-            if (_config is null || _flyoutWindow is null)
-            {
-                return;
-            }
-
-            var (ok, msg) = GameLauncherService.Launch(_config.Launcher);
-            _flyoutWindow.ShowLaunchFeedback(ok, msg);
-            if (!ok)
-            {
-                _flyoutWindow.ShowFlyout();
-            }
-        };
-
-        var sep = new Separator { Style = sepStyle };
-
-        var quitItem = new MenuItem { Header = "Quit", Style = itemStyle };
-        quitItem.Click += (_, _) => RequestExit();
-
-        menu.Items.Add(toggleItem);
-        menu.Items.Add(launchItem);
-        menu.Items.Add(sep);
-        menu.Items.Add(quitItem);
-
-        return menu;
-    }
-
-    private void ShowTrayContextMenu()
-    {
-        if (_trayMenu is null)
-        {
-            return;
-        }
-
-        _trayMenu.Placement = PlacementMode.MousePoint;
-        _trayMenu.IsOpen = true;
     }
 
     private void OnGameStateChanged(GameProcessSnapshot snapshot)
