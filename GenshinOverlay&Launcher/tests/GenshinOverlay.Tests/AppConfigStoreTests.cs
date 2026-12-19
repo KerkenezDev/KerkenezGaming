@@ -18,7 +18,7 @@ public class AppConfigStoreTests : IDisposable
         var store = new AppConfigStore(Path.Combine(_tempDir, "missing.json"));
         var config = store.Load();
 
-        Assert.Equal(3, config.SchemaVersion);
+        Assert.Equal(4, config.SchemaVersion);
         Assert.True(config.Launcher.UsePopupWindow);
         Assert.False(config.Launcher.AutoExitWhenGameCloses);
         Assert.False(config.Launcher.AutoLaunchGameOnStartup);

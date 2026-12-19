@@ -90,6 +90,8 @@ public sealed class AppConfigStore
         };
         config.CombatKeybinds ??= new CombatKeybindSettings();
         config.CombatKeybinds.Normalize();
+        config.Overlay ??= new OverlaySettings();
+        config.Overlay.Normalize();
         config.HudCalibrationCache ??= [];
 
         config.Characters ??= [];

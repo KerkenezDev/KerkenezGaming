@@ -23,6 +23,20 @@ public partial class FlyoutWindow : Window
 {
     private sealed record SlotPickerItem(string Id, string DisplayName);
     private sealed record WhiteBoxModeOption(WhiteBoxDisplayMode Mode, string Label);
+    private sealed record StripModeOption(StripFillMode Mode, string Label);
+    private sealed record RefreshRateOption(int Hz, string Label);
+
+    private static readonly StripModeOption[] StripModeOptions =
+    [
+        new(StripFillMode.Solid, "Solid (Green / Red)"),
+        new(StripFillMode.DrainingProgress, "Draining Progress Bar")
+    ];
+
+    private static readonly RefreshRateOption[] RefreshRateOptions =
+    [
+        new(30, "30 Hz"),
+        new(60, "60 Hz")
+    ];
 
     private static readonly WhiteBoxModeOption[] WhiteBoxModeOptions =
     [
@@ -44,6 +58,8 @@ public partial class FlyoutWindow : Window
     private readonly Func<HudDetectionResult> _redetectHudAction;
     private readonly Action _clearHudCacheAction;
     private readonly Func<int> _getHudCacheCount;
+    private readonly Action _onOverlaySettingsChanged;
+    private readonly Action _previewOverlayAction;
     private readonly Action _onCombatConfigChanged;
     private readonly Func<CombatEngineSnapshot> _getCombatSnapshot;
     private readonly Func<bool> _isHookActive;
@@ -78,6 +94,8 @@ public partial class FlyoutWindow : Window
         Func<HudDetectionResult> redetectHudAction,
         Action clearHudCacheAction,
         Func<int> getHudCacheCount,
+        Action onOverlaySettingsChanged,
+        Action previewOverlayAction,
         Action onCombatConfigChanged,
         Func<CombatEngineSnapshot> getCombatSnapshot,
         Func<bool> isHookActive,
@@ -97,6 +115,8 @@ public partial class FlyoutWindow : Window
         _redetectHudAction = redetectHudAction;
         _clearHudCacheAction = clearHudCacheAction;
         _getHudCacheCount = getHudCacheCount;
+        _onOverlaySettingsChanged = onOverlaySettingsChanged;
+        _previewOverlayAction = previewOverlayAction;
         _onCombatConfigChanged = onCombatConfigChanged;
         _getCombatSnapshot = getCombatSnapshot;
         _isHookActive = isHookActive;
@@ -110,6 +130,8 @@ public partial class FlyoutWindow : Window
         _liveTimerRefresh.Tick += (_, _) => RefreshLiveTimersPanel();
 
         CharWhiteBoxModeComboBox.ItemsSource = WhiteBoxModeOptions;
+        OverlayStripModeComboBox.ItemsSource = StripModeOptions;
+        OverlayRefreshComboBox.ItemsSource = RefreshRateOptions;
 
         LoadConfigIntoControls();
         RefreshRosterUi();
@@ -386,12 +408,144 @@ public partial class FlyoutWindow : Window
             RedetectHotkeyEnabledCheckBox.IsChecked = _config.RedetectHudHotkey.Enabled;
             RedetectHotkeyCaptureButton.Content = _config.RedetectHudHotkey.FormatDisplayString();
 
+            LoadOverlaySettingsIntoControls();
             RefreshCombatKeybindButtons();
         }
         finally
         {
             _loadingControls = false;
         }
+    }
+
+    private void LoadOverlaySettingsIntoControls()
+    {
+        var ov = _config.Overlay;
+        OverlayEnabledCheckBox.IsChecked = ov.Enabled;
+        OverlayWhiteBoxesCheckBox.IsChecked = ov.ShowWhiteBoxes;
+        OverlayStripsCheckBox.IsChecked = ov.ShowRightStrips;
+        OverlayDecimalsCheckBox.IsChecked = ov.ShowDecimals;
+        OverlayStripModeComboBox.SelectedValue = ov.StripMode;
+        OverlayRefreshComboBox.SelectedValue = ov.RefreshRateHz;
+        OverlayStripWidthTextBox.Text = ov.StripWidthPx.ToString(CultureInfo.InvariantCulture);
+        OverlayStripGapTextBox.Text = ov.StripGapPx.ToString(CultureInfo.InvariantCulture);
+        OverlayOpacityTextBox.Text = Math.Round(ov.Opacity * 100.0).ToString(CultureInfo.InvariantCulture);
+        OverlayFontTextBox.Text = ov.FontFamily;
+        OverlayBoxBgTextBox.Text = ov.BoxBackgroundHex;
+        OverlayBoxTextTextBox.Text = ov.BoxTextColorHex;
+        OverlayReadyColorTextBox.Text = ov.ReadyColorHex;
+        OverlayCooldownColorTextBox.Text = ov.CooldownColorHex;
+    }
+
+    private void OnOverlaySettingChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        _config.Overlay.Enabled = OverlayEnabledCheckBox.IsChecked == true;
+        _config.Overlay.ShowWhiteBoxes = OverlayWhiteBoxesCheckBox.IsChecked == true;
+        _config.Overlay.ShowRightStrips = OverlayStripsCheckBox.IsChecked == true;
+        _config.Overlay.ShowDecimals = OverlayDecimalsCheckBox.IsChecked == true;
+        SaveConfig();
+        _onOverlaySettingsChanged();
+    }
+
+    private void OnOverlayComboChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        if (OverlayStripModeComboBox.SelectedValue is StripFillMode mode)
+        {
+            _config.Overlay.StripMode = mode;
+        }
+
+        if (OverlayRefreshComboBox.SelectedValue is int hz)
+        {
+            _config.Overlay.RefreshRateHz = hz;
+        }
+
+        SaveConfig();
+        _onOverlaySettingsChanged();
+    }
+
+    private void OnOverlayTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        if (int.TryParse(OverlayStripWidthTextBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var w))
+        {
+            _config.Overlay.StripWidthPx = w <= 0 ? 0 : Math.Clamp(w, 4, 24);
+        }
+
+        if (int.TryParse(OverlayStripGapTextBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var gap))
+        {
+            _config.Overlay.StripGapPx = Math.Clamp(gap, 2, 32);
+        }
+
+        if (TryParseDoubleFlexible(OverlayOpacityTextBox.Text, out var opacityPct))
+        {
+            _config.Overlay.Opacity = Math.Clamp(opacityPct / 100.0, 0.20, 1.00);
+        }
+
+        var font = OverlayFontTextBox.Text?.Trim();
+        if (!string.IsNullOrEmpty(font))
+        {
+            _config.Overlay.FontFamily = font;
+        }
+
+        if (OverlaySettings.IsValidHexColor(OverlayBoxBgTextBox.Text))
+        {
+            _config.Overlay.BoxBackgroundHex = OverlayBoxBgTextBox.Text.Trim().ToUpperInvariant();
+        }
+
+        if (OverlaySettings.IsValidHexColor(OverlayBoxTextTextBox.Text))
+        {
+            _config.Overlay.BoxTextColorHex = OverlayBoxTextTextBox.Text.Trim().ToUpperInvariant();
+        }
+
+        if (OverlaySettings.IsValidHexColor(OverlayReadyColorTextBox.Text))
+        {
+            _config.Overlay.ReadyColorHex = OverlayReadyColorTextBox.Text.Trim().ToUpperInvariant();
+        }
+
+        if (OverlaySettings.IsValidHexColor(OverlayCooldownColorTextBox.Text))
+        {
+            _config.Overlay.CooldownColorHex = OverlayCooldownColorTextBox.Text.Trim().ToUpperInvariant();
+        }
+
+        SaveConfig();
+        _onOverlaySettingsChanged();
+    }
+
+    private void OnPreviewOverlayClick(object sender, RoutedEventArgs e)
+    {
+        _previewOverlayAction();
+        ShowLaunchFeedback(true, "Showing 5-second click-through overlay preview.");
+    }
+
+    private void OnResetOverlayStyleClick(object sender, RoutedEventArgs e)
+    {
+        _config.Overlay.ResetAppearanceDefaults();
+        _loadingControls = true;
+        try
+        {
+            LoadOverlaySettingsIntoControls();
+        }
+        finally
+        {
+            _loadingControls = false;
+        }
+
+        SaveConfig();
+        _onOverlaySettingsChanged();
+        ShowLaunchFeedback(true, "Overlay appearance reset to defaults.");
     }
 
     private void RefreshCombatKeybindButtons()

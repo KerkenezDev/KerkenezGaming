@@ -21,6 +21,7 @@ public partial class App : Application
     private GameProcessMonitor? _gameMonitor;
     private CombatSessionController? _combatController;
     private HudDetectionController? _hudController;
+    private OverlayRenderController? _overlayController;
     private FlyoutWindow? _flyoutWindow;
     private bool _isShuttingDown;
 
@@ -59,6 +60,11 @@ public partial class App : Application
             }
         };
 
+        _overlayController = new OverlayRenderController(
+            _config,
+            () => _combatController.GetCurrentSnapshot(),
+            Dispatcher);
+
         _flyoutWindow = new FlyoutWindow(
             _config,
             _configStore,
@@ -70,6 +76,8 @@ public partial class App : Application
             () => _hudController.ForceRedetectNow(),
             () => _hudController.ClearCache(),
             () => _hudController.CacheEntryCount,
+            () => _overlayController.ApplySettings(),
+            () => _overlayController.StartPreview(TimeSpan.FromSeconds(5)),
             () => _combatController.SyncTeamAndKeybinds(_config),
             () => _combatController.GetCurrentSnapshot(),
             () => _combatController.IsHookActive,
@@ -77,7 +85,11 @@ public partial class App : Application
             RequestExit);
 
         _flyoutWindow.IsVisibleChanged += (_, _) => _combatController.SetFlyoutOpen(_flyoutWindow.IsVisible);
-        _hudController.HudStateChanged += result => Dispatcher.Invoke(() => _flyoutWindow.UpdateHudDetectionState(result));
+        _hudController.HudStateChanged += result => Dispatcher.Invoke(() =>
+        {
+            _overlayController.UpdateHudState(result);
+            _flyoutWindow.UpdateHudDetectionState(result);
+        });
 
         var (hotkeyOk, hotkeyErr) = _trayHost.ApplyHotkey(_config.FlyoutHotkey);
         _flyoutWindow.SetHotkeyStatus(hotkeyOk, hotkeyErr);
@@ -91,6 +103,7 @@ public partial class App : Application
         _trayHost.RedetectHotkeyPressed += () => Dispatcher.Invoke(() =>
         {
             var res = _hudController.ForceRedetectNow();
+            _overlayController.UpdateHudState(res);
             _flyoutWindow.UpdateHudDetectionState(res);
         });
 
@@ -101,7 +114,7 @@ public partial class App : Application
         _gameMonitor.GameExited += OnGameExited;
         _gameMonitor.Start();
 
-        // Sync initial UI state, hook gate, HUD detector, and tooltip.
+        // Sync initial UI state, hook gate, HUD detector, overlay, and tooltip.
         OnGameStateChanged(_gameMonitor.Current);
         _flyoutWindow.UpdateHudDetectionState(_hudController.Current);
 
@@ -119,6 +132,7 @@ public partial class App : Application
     {
         _combatController?.SetGameFocused(snapshot.IsForeground);
         _hudController?.UpdateGameSnapshot(snapshot);
+        _overlayController?.UpdateGameFocused(snapshot.IsForeground);
         _flyoutWindow?.UpdateGameState(snapshot);
 
         var tip = snapshot.Status switch
@@ -192,6 +206,7 @@ public partial class App : Application
         _showEvent?.Dispose();
 
         _gameMonitor?.Dispose();
+        _overlayController?.Dispose();
         _hudController?.Dispose();
         _combatController?.Dispose();
         _trayHost?.Dispose();

@@ -1,0 +1,236 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Threading;
+using GenshinOverlay.App.UI;
+using GenshinOverlay.Core.Combat;
+using GenshinOverlay.Core.Config;
+using GenshinOverlay.Core.Models;
+using GenshinOverlay.Core.Overlay;
+using GenshinOverlay.Core.Vision;
+
+namespace GenshinOverlay.App.Services;
+
+internal sealed class OverlayRenderController : IDisposable
+{
+    private readonly AppConfig _config;
+    private readonly Func<CombatEngineSnapshot> _getCombatSnapshot;
+    private readonly OverlayWindow _window;
+    private readonly DispatcherTimer _renderTimer;
+    private readonly Stopwatch _previewWatch = new();
+
+    private HudDetectionResult _hudResult = HudDetectionResult.Hidden(default, 1.0);
+    private bool _gameFocused;
+    private TimeSpan _previewDuration;
+    private bool _isPreviewActive;
+    private bool _disposed;
+
+    public OverlayRenderController(
+        AppConfig config,
+        Func<CombatEngineSnapshot> getCombatSnapshot,
+        Dispatcher dispatcher)
+    {
+        _config = config;
+        _getCombatSnapshot = getCombatSnapshot;
+        _window = new OverlayWindow();
+
+        _renderTimer = new DispatcherTimer(DispatcherPriority.Render, dispatcher)
+        {
+            Interval = GetRefreshInterval()
+        };
+        _renderTimer.Tick += (_, _) => RenderTick();
+    }
+
+    public void UpdateGameFocused(bool focused)
+    {
+        _gameFocused = focused;
+        UpdateTimerState();
+    }
+
+    public void UpdateHudState(HudDetectionResult hudResult)
+    {
+        _hudResult = hudResult;
+        UpdateTimerState();
+    }
+
+    public void ApplySettings()
+    {
+        _renderTimer.Interval = GetRefreshInterval();
+        _window.ApplyStyle(_config.Overlay);
+        UpdateTimerState();
+        if (_renderTimer.IsEnabled)
+        {
+            RenderTick();
+        }
+    }
+
+    public void StartPreview(TimeSpan duration)
+    {
+        _previewDuration = duration;
+        _previewWatch.Restart();
+        _isPreviewActive = true;
+        UpdateTimerState();
+        RenderTick();
+    }
+
+    private TimeSpan GetRefreshInterval()
+    {
+        var hz = _config.Overlay.RefreshRateHz >= 45 ? 60 : 30;
+        return TimeSpan.FromMilliseconds(1000.0 / hz);
+    }
+
+    private void UpdateTimerState()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var shouldRun = _isPreviewActive
+                        || (_config.Overlay.Enabled && _gameFocused && _hudResult.IsHudVisible);
+
+        if (shouldRun)
+        {
+            if (!_renderTimer.IsEnabled)
+            {
+                _renderTimer.Start();
+            }
+
+            RenderTick();
+        }
+        else
+        {
+            _renderTimer.Stop();
+            _window.HideOverlay();
+        }
+    }
+
+    private void RenderTick()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_isPreviewActive)
+        {
+            if (_previewWatch.Elapsed >= _previewDuration)
+            {
+                _isPreviewActive = false;
+                _previewWatch.Stop();
+                UpdateTimerState();
+                return;
+            }
+
+            RenderPreviewFrame();
+            return;
+        }
+
+        if (!_config.Overlay.Enabled || !_gameFocused || !_hudResult.IsHudVisible)
+        {
+            _window.HideOverlay();
+            return;
+        }
+
+        var (dpiX, dpiY) = ResolveWindowDpiScale(_hudResult.DpiScale);
+        var combat = _getCombatSnapshot();
+        var plan = OverlayLayoutCalculator.BuildFrame(_hudResult, combat, _config.Overlay, dpiX, dpiY);
+        _window.ApplyFrame(plan, _config.Overlay);
+    }
+
+    private void RenderPreviewFrame()
+    {
+        var screenW = SystemParameters.PrimaryScreenWidth;
+        var screenH = SystemParameters.PrimaryScreenHeight;
+        var source = PresentationSource.FromVisual(_window);
+        var dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        var dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+
+        var physW = (int)Math.Round(screenW * dpiX);
+        var physH = (int)Math.Round(screenH * dpiY);
+        var client = new ScreenRect(0, 0, physW, physH);
+
+        // Scale preview boxes proportionally to primary monitor height.
+        var boxH = Math.Max(18, (int)Math.Round(physH * 0.0213));
+        var boxW = (int)Math.Round(boxH * 1.18);
+        var boxX = physW - (int)Math.Round(physH * 0.052);
+        var slot1Y = (int)Math.Round(physH * 0.308);
+        var pitch = physH * 0.076;
+
+        var boxes = new Dictionary<PartySlotIndex, ScreenRect>(4);
+        for (var i = 1; i <= 4; i++)
+        {
+            boxes[(PartySlotIndex)i] = new ScreenRect(
+                boxX,
+                (int)Math.Round(slot1Y + ((i - 1) * pitch)),
+                boxW,
+                boxH);
+        }
+
+        var elapsed = _previewWatch.Elapsed.TotalSeconds;
+        var total = Math.Max(1.0, _previewDuration.TotalSeconds);
+        var rem = Math.Max(0.1, total - elapsed);
+
+        var previewHud = new HudDetectionResult(
+            IsHudVisible: true,
+            IsPartialPartyWarning: false,
+            DetectedActiveSlot: PartySlotIndex.Slot2,
+            ClientRect: client,
+            DpiScale: dpiX,
+            SlotBoxes: boxes,
+            RightStripRects: PartyHudDetector.ComputeRightStripRects(boxes, client),
+            DetectedWhiteBoxCount: 3,
+            FromCache: false);
+
+        var slots = new Dictionary<PartySlotIndex, SlotTimerSnapshot>
+        {
+            // Slot 1: Item timer ticking on white box, E/Q ready
+            [PartySlotIndex.Slot1] = new(
+                PartySlotIndex.Slot1, "p1", "Preview 1", false, 1, 1, true, false, 0, 0, true, 0, 0,
+                ItemTimerPhase.Lasting, "Sacrificial Jade", rem, total,
+                new WhiteBoxTimerReadout(true, WhiteBoxTimerKind.ItemTimer, TimerVisualState.ItemLasting, "Item", rem, total)),
+            // Slot 2: Active on-field, E draining on strip + white box
+            [PartySlotIndex.Slot2] = new(
+                PartySlotIndex.Slot2, "p2", "Preview 2", true, 0, 1, false, true, rem, total, true, 0, 0,
+                ItemTimerPhase.Disabled, null, 0, 0,
+                new WhiteBoxTimerReadout(true, WhiteBoxTimerKind.SkillE, TimerVisualState.SkillCooldown, "E", rem, total)),
+            // Slot 3: Q draining on strip, white box idle (hidden)
+            [PartySlotIndex.Slot3] = new(
+                PartySlotIndex.Slot3, "p3", "Preview 3", false, 1, 1, true, false, 0, 0, false, rem, total,
+                ItemTimerPhase.Disabled, null, 0, 0,
+                WhiteBoxTimerReadout.Idle),
+            // Slot 4: All ready (strip green, white box hidden)
+            [PartySlotIndex.Slot4] = new(
+                PartySlotIndex.Slot4, "p4", "Preview 4", false, 1, 1, true, false, 0, 0, true, 0, 0,
+                ItemTimerPhase.Disabled, null, 0, 0,
+                WhiteBoxTimerReadout.Idle)
+        };
+
+        var previewCombat = new CombatEngineSnapshot(PartySlotIndex.Slot2, slots);
+        var plan = OverlayLayoutCalculator.BuildFrame(previewHud, previewCombat, _config.Overlay, dpiX, dpiY);
+        _window.ApplyFrame(plan, _config.Overlay);
+    }
+
+    private (double DpiX, double DpiY) ResolveWindowDpiScale(double fallback)
+    {
+        var source = PresentationSource.FromVisual(_window);
+        if (source?.CompositionTarget is not null)
+        {
+            return (source.CompositionTarget.TransformToDevice.M11, source.CompositionTarget.TransformToDevice.M22);
+        }
+
+        var safe = double.IsFinite(fallback) && fallback >= 0.5 ? fallback : 1.0;
+        return (safe, safe);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _renderTimer.Stop();
+        _window.Close();
+    }
+}

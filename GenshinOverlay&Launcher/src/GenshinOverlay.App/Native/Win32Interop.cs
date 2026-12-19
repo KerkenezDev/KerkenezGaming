@@ -50,6 +50,19 @@ internal static class Win32Interop
     public const uint BI_RGB = 0;
     public const uint DIB_RGB_COLORS = 0;
 
+    public const int GWL_EXSTYLE = -20;
+    public const long WS_EX_TRANSPARENT = 0x00000020;
+    public const long WS_EX_TOOLWINDOW = 0x00000080;
+    public const long WS_EX_LAYERED = 0x00080000;
+    public const long WS_EX_NOACTIVATE = 0x08000000;
+
+    public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+
+    public static readonly nint HWND_TOPMOST = new(-1);
+    public const uint SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOMOVE = 0x0002;
+    public const uint SWP_NOACTIVATE = 0x0010;
+
     public delegate void WinEventDelegate(
         nint hWinEventHook,
         uint eventType,
@@ -281,4 +294,25 @@ internal static class Win32Interop
         [Out] byte[] lpvBits,
         ref BITMAPINFO lpbi,
         uint uUsage);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    public static extern nint GetWindowLongPtrW(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    public static extern nint SetWindowLongPtrW(nint hWnd, int nIndex, nint dwNewLong);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetWindowPos(
+        nint hWnd,
+        nint hWndInsertAfter,
+        int X,
+        int Y,
+        int cx,
+        int cy,
+        uint uFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetWindowDisplayAffinity(nint hWnd, uint dwAffinity);
 }
