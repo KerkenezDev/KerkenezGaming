@@ -5,7 +5,10 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using GenshinOverlay.App.Native;
+using GenshinOverlay.App.Services;
+using GenshinOverlay.Core.Combat;
 using GenshinOverlay.Core.Config;
 using GenshinOverlay.Core.Launcher;
 using GenshinOverlay.Core.Layout;
@@ -34,8 +37,15 @@ public partial class FlyoutWindow : Window
     private readonly RosterManager _roster;
     private readonly Func<LauncherSettings, (bool Success, string Message)> _launchAction;
     private readonly Func<HotkeyConfig, (bool Success, string? Error)> _applyHotkeyAction;
+    private readonly Action _suspendHotkeyAction;
+    private readonly Action _onCombatConfigChanged;
+    private readonly Func<CombatEngineSnapshot> _getCombatSnapshot;
+    private readonly Func<bool> _isHookActive;
+    private readonly Action _resetCombatTimers;
     private readonly Action _exitAction;
+    private readonly DispatcherTimer _liveTimerRefresh;
 
+    private HwndSource? _hwndSource;
     private bool _loadingControls;
     private bool _suppressDeactivate;
     private bool _capturingHotkey;
@@ -55,6 +65,11 @@ public partial class FlyoutWindow : Window
         AppConfigStore configStore,
         Func<LauncherSettings, (bool Success, string Message)> launchAction,
         Func<HotkeyConfig, (bool Success, string? Error)> applyHotkeyAction,
+        Action suspendHotkeyAction,
+        Action onCombatConfigChanged,
+        Func<CombatEngineSnapshot> getCombatSnapshot,
+        Func<bool> isHookActive,
+        Action resetCombatTimers,
         Action exitAction)
     {
         InitializeComponent();
@@ -64,7 +79,18 @@ public partial class FlyoutWindow : Window
         _roster = new RosterManager(config);
         _launchAction = launchAction;
         _applyHotkeyAction = applyHotkeyAction;
+        _suspendHotkeyAction = suspendHotkeyAction;
+        _onCombatConfigChanged = onCombatConfigChanged;
+        _getCombatSnapshot = getCombatSnapshot;
+        _isHookActive = isHookActive;
+        _resetCombatTimers = resetCombatTimers;
         _exitAction = exitAction;
+
+        _liveTimerRefresh = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(100)
+        };
+        _liveTimerRefresh.Tick += (_, _) => RefreshLiveTimersPanel();
 
         CharWhiteBoxModeComboBox.ItemsSource = WhiteBoxModeOptions;
 
@@ -73,8 +99,61 @@ public partial class FlyoutWindow : Window
         SelectTab(_config.LastSelectedTab, persist: false);
         FooterConfigText.Text = $"v0.1.0  •  {_configStore.ConfigFilePath}";
 
+        SourceInitialized += OnWindowSourceInitialized;
+        Closed += OnWindowClosed;
         Deactivated += OnWindowDeactivated;
         PreviewKeyDown += OnWindowPreviewKeyDown;
+    }
+
+    private void OnWindowSourceInitialized(object? sender, EventArgs e)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != nint.Zero)
+        {
+            _hwndSource = HwndSource.FromHwnd(hwnd);
+            _hwndSource?.AddHook(WndProc);
+        }
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _liveTimerRefresh.Stop();
+        if (_hwndSource is not null)
+        {
+            _hwndSource.RemoveHook(WndProc);
+            _hwndSource = null;
+        }
+    }
+
+    private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        if (!_capturingHotkey && _capturingCombatBindTag is null)
+        {
+            return nint.Zero;
+        }
+
+        if (msg == Win32Interop.WM_CHAR)
+        {
+            handled = true;
+            return nint.Zero;
+        }
+
+        if (msg is Win32Interop.WM_KEYDOWN or Win32Interop.WM_SYSKEYDOWN)
+        {
+            var vk = wParam.ToInt32();
+            handled = true;
+
+            if (_capturingHotkey)
+            {
+                HandleHotkeyCaptureVirtualKey(vk);
+            }
+            else if (_capturingCombatBindTag is not null)
+            {
+                HandleCombatKeybindCaptureVirtualKey(vk);
+            }
+        }
+
+        return nint.Zero;
     }
 
     public void UpdateGameState(GameProcessSnapshot snapshot)
@@ -176,11 +255,21 @@ public partial class FlyoutWindow : Window
         }
 
         PlayOpenAnimation();
+        RefreshLiveTimersPanel();
+        _liveTimerRefresh.Start();
     }
 
     public void HideFlyout()
     {
-        StopHotkeyCapture();
+        _liveTimerRefresh.Stop();
+
+        if (_capturingHotkey)
+        {
+            StopHotkeyCapture();
+            var (ok, err) = _applyHotkeyAction(_config.FlyoutHotkey);
+            SetHotkeyStatus(ok, err);
+        }
+
         StopCombatKeybindCapture();
         Hide();
     }
@@ -660,17 +749,10 @@ public partial class FlyoutWindow : Window
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_capturingHotkey)
+        if (_capturingHotkey || _capturingCombatBindTag is not null)
         {
+            // Handled reliably at the Win32 WndProc level (supports Alt/SysKey and prevents double processing).
             e.Handled = true;
-            HandleHotkeyCaptureKeyDown(e);
-            return;
-        }
-
-        if (_capturingCombatBindTag is not null)
-        {
-            e.Handled = true;
-            HandleCombatKeybindCaptureKeyDown(e);
             return;
         }
 
@@ -694,26 +776,29 @@ public partial class FlyoutWindow : Window
         }
     }
 
-    private void HandleHotkeyCaptureKeyDown(KeyEventArgs e)
+    private void HandleHotkeyCaptureVirtualKey(int vk)
     {
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (key == Key.Escape)
+        if (vk == Win32Interop.VK_ESCAPE)
         {
             StopHotkeyCapture();
+            var (cancelOk, cancelErr) = _applyHotkeyAction(_config.FlyoutHotkey);
+            SetHotkeyStatus(cancelOk, cancelErr);
             return;
         }
 
-        var vk = KeyInterop.VirtualKeyFromKey(key);
         if (HotkeyConfig.IsModifierVirtualKey(vk))
         {
             return;
         }
 
         var mods = HotkeyModifiers.None;
-        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) mods |= HotkeyModifiers.Control;
-        if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0) mods |= HotkeyModifiers.Alt;
-        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) mods |= HotkeyModifiers.Shift;
-        if ((Keyboard.Modifiers & ModifierKeys.Windows) != 0) mods |= HotkeyModifiers.Win;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_CONTROL) < 0) mods |= HotkeyModifiers.Control;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_MENU) < 0) mods |= HotkeyModifiers.Alt;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_SHIFT) < 0) mods |= HotkeyModifiers.Shift;
+        if (Win32Interop.GetKeyState(Win32Interop.VK_LWIN) < 0 || Win32Interop.GetKeyState(Win32Interop.VK_RWIN) < 0)
+        {
+            mods |= HotkeyModifiers.Win;
+        }
 
         _config.FlyoutHotkey.Modifiers = mods;
         _config.FlyoutHotkey.VirtualKey = vk;
@@ -735,16 +820,14 @@ public partial class FlyoutWindow : Window
         HotkeyCaptureButton.Content = _config.FlyoutHotkey.FormatDisplayString();
     }
 
-    private void HandleCombatKeybindCaptureKeyDown(KeyEventArgs e)
+    private void HandleCombatKeybindCaptureVirtualKey(int vk)
     {
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (key == Key.Escape)
+        if (vk == Win32Interop.VK_ESCAPE)
         {
             StopCombatKeybindCapture();
             return;
         }
 
-        var vk = KeyInterop.VirtualKeyFromKey(key);
         if (!CombatKeybindSettings.IsValidKey(vk))
         {
             return;
@@ -762,12 +845,103 @@ public partial class FlyoutWindow : Window
 
         StopCombatKeybindCapture();
         SaveConfig();
+        _onCombatConfigChanged();
     }
 
     private void StopCombatKeybindCapture()
     {
         _capturingCombatBindTag = null;
         RefreshCombatKeybindButtons();
+    }
+
+    private void FocusForKeyCapture()
+    {
+        Activate();
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != nint.Zero)
+        {
+            _ = Win32Interop.SetForegroundWindow(hwnd);
+        }
+
+        Keyboard.Focus(this);
+    }
+
+    private void RefreshLiveTimersPanel()
+    {
+        if (!IsVisible || PanelOverlay.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        var hookActive = _isHookActive();
+        TelHookStatus.Text = hookActive
+            ? "Input hook: Active in Genshin"
+            : "Input hook: Paused (game unfocused or flyout open)";
+        TelHookStatus.Foreground = (Brush)FindResource(hookActive ? "SuccessBrush" : "TextMutedBrush");
+
+        var snapshot = _getCombatSnapshot();
+        LiveTimersHost.Children.Clear();
+
+        var primaryBrush = (Brush)FindResource("TextPrimaryBrush");
+        var secondaryBrush = (Brush)FindResource("TextSecondaryBrush");
+        var mutedBrush = (Brush)FindResource("TextMutedBrush");
+        var accentBrush = (Brush)FindResource("AccentHoverBrush");
+
+        foreach (var kv in snapshot.Slots.OrderBy(p => (int)p.Key))
+        {
+            var s = kv.Value;
+            var name = string.IsNullOrWhiteSpace(s.CharacterName) ? "(Empty)" : s.CharacterName;
+            var slotLabel = $"{(int)s.Slot}. {name}" + (s.IsActiveOnField ? "  ★" : string.Empty);
+
+            var parts = new List<string>(3);
+            if (s.CharacterName is not null)
+            {
+                parts.Add(s.IsSkillRecharging
+                    ? $"E {s.SkillRemainingSeconds:0.0}s ({s.CurrentSkillCharges}/{s.MaxSkillCharges})"
+                    : $"E Ready ({s.CurrentSkillCharges}/{s.MaxSkillCharges})");
+                parts.Add(s.IsBurstReady ? "Q Ready" : $"Q {s.BurstRemainingSeconds:0.0}s");
+                if (s.ItemPhase is ItemTimerPhase.Lasting or ItemTimerPhase.Arming)
+                {
+                    parts.Add($"{s.ItemPhase} {s.ItemRemainingSeconds:0.0}s");
+                }
+                else if (s.ItemPhase == ItemTimerPhase.Armed)
+                {
+                    parts.Add("Item Armed");
+                }
+            }
+
+            var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var left = new TextBlock
+            {
+                Text = slotLabel,
+                Foreground = s.IsActiveOnField ? accentBrush : (s.CharacterName is null ? mutedBrush : primaryBrush),
+                FontSize = 11,
+                FontWeight = s.IsActiveOnField ? FontWeights.SemiBold : FontWeights.Normal,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            var right = new TextBlock
+            {
+                Text = parts.Count == 0 ? "—" : string.Join("  •  ", parts),
+                Foreground = parts.Count == 0 ? mutedBrush : secondaryBrush,
+                FontSize = 10.5,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Grid.SetColumn(left, 0);
+            Grid.SetColumn(right, 1);
+            row.Children.Add(left);
+            row.Children.Add(right);
+            LiveTimersHost.Children.Add(row);
+        }
+    }
+
+    private void OnResetCombatTimersClick(object sender, RoutedEventArgs e)
+    {
+        _resetCombatTimers();
+        RefreshLiveTimersPanel();
     }
 
     private void OnNavTabChecked(object sender, RoutedEventArgs e)
@@ -804,6 +978,7 @@ public partial class FlyoutWindow : Window
         if (_roster.SetActiveTeam(teamId))
         {
             SaveConfig();
+            _onCombatConfigChanged();
             RefreshRosterUi();
         }
     }
@@ -877,6 +1052,7 @@ public partial class FlyoutWindow : Window
         _creatingNewTeam = false;
         TeamNameEditRow.Visibility = Visibility.Collapsed;
         SaveConfig();
+        _onCombatConfigChanged();
         RefreshRosterUi();
     }
 
@@ -893,6 +1069,7 @@ public partial class FlyoutWindow : Window
         {
             TeamNameEditRow.Visibility = Visibility.Collapsed;
             SaveConfig();
+            _onCombatConfigChanged();
             RefreshRosterUi();
             ShowLaunchFeedback(true, $"Deleted team \"{oldName}\".");
         }
@@ -918,6 +1095,7 @@ public partial class FlyoutWindow : Window
         if (_roster.AssignSlot(active.Id, slot, charId))
         {
             SaveConfig();
+            _onCombatConfigChanged();
             RefreshRosterUi();
         }
     }
@@ -965,6 +1143,7 @@ public partial class FlyoutWindow : Window
             if (ch is not null && _roster.DeleteCharacter(id))
             {
                 SaveConfig();
+                _onCombatConfigChanged();
                 RefreshRosterUi();
                 ShowLaunchFeedback(true, $"Deleted character \"{ch.Name}\".");
             }
@@ -1087,6 +1266,7 @@ public partial class FlyoutWindow : Window
 
         var saved = _roster.SaveCharacter(profile);
         SaveConfig();
+        _onCombatConfigChanged();
         CloseCharacterEditor();
         RefreshRosterUi();
         ShowLaunchFeedback(true, $"Saved character \"{saved.Name}\".");
@@ -1101,10 +1281,17 @@ public partial class FlyoutWindow : Window
             return;
         }
 
-        StopHotkeyCapture();
+        if (_capturingHotkey)
+        {
+            StopHotkeyCapture();
+            var (ok, err) = _applyHotkeyAction(_config.FlyoutHotkey);
+            SetHotkeyStatus(ok, err);
+        }
+
         RefreshCombatKeybindButtons();
         _capturingCombatBindTag = tag;
         btn.Content = "Press key...";
+        FocusForKeyCapture();
     }
 
     private void OnAltInstantBurstToggleChanged(object sender, RoutedEventArgs e)
@@ -1116,6 +1303,7 @@ public partial class FlyoutWindow : Window
 
         _config.CombatKeybinds.EnableAltSlotInstantBurst = AltInstantBurstCheckBox.IsChecked == true;
         SaveConfig();
+        _onCombatConfigChanged();
     }
 
     private void OnResetCombatKeybindsClick(object sender, RoutedEventArgs e)
@@ -1123,6 +1311,7 @@ public partial class FlyoutWindow : Window
         _config.CombatKeybinds.ResetToDefaults();
         StopCombatKeybindCapture();
         SaveConfig();
+        _onCombatConfigChanged();
         ShowLaunchFeedback(true, "Combat keybinds reset to defaults (1-4, E, Q).");
     }
 
@@ -1208,10 +1397,12 @@ public partial class FlyoutWindow : Window
     private void OnHotkeyCaptureClick(object sender, RoutedEventArgs e)
     {
         StopCombatKeybindCapture();
+        _suspendHotkeyAction();
         _capturingHotkey = true;
         HotkeyCaptureButton.Content = "Press keys... (Esc cancels)";
         HotkeyStatusText.Text = "Listening for shortcut...";
         HotkeyStatusText.Foreground = (Brush)FindResource("AccentHoverBrush");
+        FocusForKeyCapture();
     }
 
     private void OnHotkeyResetClick(object sender, RoutedEventArgs e)

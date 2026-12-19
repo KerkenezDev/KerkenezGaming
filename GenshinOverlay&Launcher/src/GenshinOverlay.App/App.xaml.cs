@@ -19,6 +19,7 @@ public partial class App : Application
     private AppConfig? _config;
     private TrayHostService? _trayHost;
     private GameProcessMonitor? _gameMonitor;
+    private CombatSessionController? _combatController;
     private FlyoutWindow? _flyoutWindow;
     private bool _isShuttingDown;
 
@@ -40,12 +41,23 @@ public partial class App : Application
         _trayHost = new TrayHostService();
         _trayHost.Initialize("Kerkenez Genshin — Waiting for game");
 
+        _combatController = new CombatSessionController();
+        _combatController.SyncTeamAndKeybinds(_config);
+        _combatController.Start();
+
         _flyoutWindow = new FlyoutWindow(
             _config,
             _configStore,
             GameLauncherService.Launch,
             hotkey => _trayHost.ApplyHotkey(hotkey),
+            () => _trayHost.UnregisterHotkey(),
+            () => _combatController.SyncTeamAndKeybinds(_config),
+            () => _combatController.GetCurrentSnapshot(),
+            () => _combatController.IsHookActive,
+            () => _combatController.ResetTimers(),
             RequestExit);
+
+        _flyoutWindow.IsVisibleChanged += (_, _) => _combatController.SetFlyoutOpen(_flyoutWindow.IsVisible);
 
         var (hotkeyOk, hotkeyErr) = _trayHost.ApplyHotkey(_config.FlyoutHotkey);
         _flyoutWindow.SetHotkeyStatus(hotkeyOk, hotkeyErr);
@@ -61,7 +73,7 @@ public partial class App : Application
         _gameMonitor.GameExited += OnGameExited;
         _gameMonitor.Start();
 
-        // Sync initial UI state and tooltip.
+        // Sync initial UI state, hook gate, and tooltip.
         OnGameStateChanged(_gameMonitor.Current);
 
         if (_config.Launcher.AutoLaunchGameOnStartup && !_gameMonitor.Current.IsRunning)
@@ -76,6 +88,7 @@ public partial class App : Application
 
     private void OnGameStateChanged(GameProcessSnapshot snapshot)
     {
+        _combatController?.SetGameFocused(snapshot.IsForeground);
         _flyoutWindow?.UpdateGameState(snapshot);
 
         var tip = snapshot.Status switch
@@ -149,6 +162,7 @@ public partial class App : Application
         _showEvent?.Dispose();
 
         _gameMonitor?.Dispose();
+        _combatController?.Dispose();
         _trayHost?.Dispose();
         _flyoutWindow?.Close();
 

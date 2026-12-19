@@ -10,6 +10,7 @@
         Topmost="True"
         ShowInTaskbar="False"
         ResizeMode="NoResize"
+        Focusable="True"
         FontFamily="Segoe UI">
 
     <Border x:Name="RootCard"
@@ -537,6 +538,35 @@
                                     <TextBlock Grid.Row="3" Grid.Column="0" Text="Aspect Ratio" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" />
                                     <TextBlock x:Name="TelAspect" Grid.Row="3" Grid.Column="1" Text="—" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5" />
                                 </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="Live Combat Timers"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center" />
+                                    <Button Grid.Column="1"
+                                            Content="Reset Timers"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="9,3"
+                                            FontSize="11"
+                                            Click="OnResetCombatTimersClick" />
+                                </Grid>
+                                <TextBlock x:Name="TelHookStatus"
+                                           Text="Input hook: Paused (game unfocused)"
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           FontSize="11"
+                                           Margin="0,0,0,6" />
+                                <StackPanel x:Name="LiveTimersHost" />
                             </StackPanel>
                         </Border>
 
