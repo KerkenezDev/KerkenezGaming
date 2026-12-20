@@ -80,6 +80,7 @@ public class DialogueDetectorTests
         {
             var m = AnalyzeReference(Path.Combine(refsDir, file));
             Assert.False(m.HasSeparator, $"Unexpected separator in {file} (y={m.SeparatorY}, density={m.SeparatorGoldDensity:F2})");
+            Assert.False(m.HasBottomDiamond, $"Unexpected bottom diamond in {file}");
             Assert.False(m.IsDialogueActive, $"Unexpected IsDialogueActive in {file}");
         }
     }
@@ -90,32 +91,79 @@ public class DialogueDetectorTests
         var tracker = new DialogueStateTracker();
         var t0 = DateTimeOffset.UtcNow;
 
-        // Tick 0: line starts incomplete
+        // Tick 0: line starts incomplete -> immediately TYPING (onset delay only gates click!)
         var s0 = tracker.Update(Measure(sep: true, diamond: true, px: 300, rightGap: 0.65, incomplete: true), t0);
-        Assert.Equal(DialogueDiagnosticState.LineStarting, s0.State);
+        Assert.Equal(DialogueDiagnosticState.Typing, s0.State);
         Assert.False(s0.WouldClickNow);
 
-        // Tick 1 (+50ms): growing
-        var s1 = tracker.Update(Measure(sep: true, diamond: true, px: 420, rightGap: 0.58, incomplete: true), t0.AddMilliseconds(50));
-        Assert.Equal(DialogueDiagnosticState.LineStarting, s1.State);
+        // Tick 1 (+40ms): growing, still before 100ms click onset
+        var s1 = tracker.Update(Measure(sep: true, diamond: true, px: 420, rightGap: 0.58, incomplete: true), t0.AddMilliseconds(40));
+        Assert.Equal(DialogueDiagnosticState.Typing, s1.State);
         Assert.False(s1.WouldClickNow);
 
-        // Tick 2 (+100ms): space pause (delta = 0), but space bridge + incomplete keeps Typing & fires 1st click
-        var s2 = tracker.Update(Measure(sep: true, diamond: true, px: 420, rightGap: 0.58, incomplete: true), t0.AddMilliseconds(100));
+        // Tick 2 (+120ms): space pause (delta = 0), but space bridge + incomplete keeps Typing & fires 1st click
+        var s2 = tracker.Update(Measure(sep: true, diamond: true, px: 420, rightGap: 0.58, incomplete: true), t0.AddMilliseconds(120));
         Assert.Equal(DialogueDiagnosticState.Typing, s2.State);
         Assert.True(s2.WouldClickNow);
         Assert.Equal(1, s2.SimulatedClickCount);
 
-        // Tick 3 (+150ms): reveal jump snaps text to full!
-        var s3 = tracker.Update(Measure(sep: true, diamond: true, px: 2100, rightGap: 0.04, incomplete: false), t0.AddMilliseconds(150));
+        // Tick 3 (+160ms): reveal jump snaps text to full!
+        var s3 = tracker.Update(Measure(sep: true, diamond: true, px: 2100, rightGap: 0.04, incomplete: false), t0.AddMilliseconds(160));
         Assert.Equal(DialogueDiagnosticState.Revealed, s3.State);
         Assert.False(s3.WouldClickNow);
 
-        // Tick 4 (+300ms): static revealed line never clicks again
-        var s4 = tracker.Update(Measure(sep: true, diamond: true, px: 2105, rightGap: 0.04, incomplete: false), t0.AddMilliseconds(300));
+        // Tick 4 (+320ms): static revealed line never clicks again
+        var s4 = tracker.Update(Measure(sep: true, diamond: true, px: 2105, rightGap: 0.04, incomplete: false), t0.AddMilliseconds(320));
         Assert.Equal(DialogueDiagnosticState.Revealed, s4.State);
         Assert.False(s4.WouldClickNow);
         Assert.Equal(1, s4.SimulatedClickCount);
+    }
+
+    [Fact]
+    public void StateTracker_EmptyBoxStart_NeverLatchesRevealed_AndDetectsTypingImmediately()
+    {
+        var tracker = new DialogueStateTracker();
+        var t0 = DateTimeOffset.UtcNow;
+
+        // Frame 0: separator appears before first glyph renders (px = 0)
+        var s0 = tracker.Update(Measure(sep: true, diamond: false, px: 0, rightGap: 1.0, incomplete: false), t0);
+        Assert.Equal(DialogueDiagnosticState.LineStarting, s0.State);
+        Assert.False(s0.WouldClickNow);
+
+        // Frame 1 (+40ms): first glyphs appear while bottom diamond is still fading in
+        var s1 = tracker.Update(Measure(sep: true, diamond: false, px: 80, rightGap: 0.85, incomplete: true), t0.AddMilliseconds(40));
+        Assert.Equal(DialogueDiagnosticState.Typing, s1.State);
+        Assert.Contains("no D", s1.Reason);
+        Assert.False(s1.WouldClickNow);
+
+        // Frame 2 (+120ms): still typing -> fires simulated click even without diamond wait
+        var s2 = tracker.Update(Measure(sep: true, diamond: false, px: 190, rightGap: 0.72, incomplete: true), t0.AddMilliseconds(120));
+        Assert.Equal(DialogueDiagnosticState.Typing, s2.State);
+        Assert.True(s2.WouldClickNow);
+    }
+
+    [Fact]
+    public void StateTracker_SlowNarrowCharacterGrowth_AndMouseClickReset_WorkReliably()
+    {
+        var tracker = new DialogueStateTracker();
+        var t0 = DateTimeOffset.UtcNow;
+
+        // Line 1 revealed (full)
+        var r1 = tracker.Update(Measure(sep: true, diamond: true, px: 1500, rightGap: 0.04, incomplete: false, sepWidth: 0.50), t0);
+        Assert.Equal(DialogueDiagnosticState.Revealed, r1.State);
+
+        // Mouse click advances to Line 2 with same separator width: px briefly drops to 0
+        var l2Empty = tracker.Update(Measure(sep: true, diamond: true, px: 0, rightGap: 1.0, incomplete: false, sepWidth: 0.50), t0.AddMilliseconds(40));
+        Assert.Equal(DialogueDiagnosticState.LineStarting, l2Empty.State);
+
+        // Slow narrow characters (+8 px/tick) even when incomplete flag is false
+        var l2a = tracker.Update(Measure(sep: true, diamond: true, px: 100, rightGap: 0.08, incomplete: false, sepWidth: 0.50), t0.AddMilliseconds(80));
+        var l2b = tracker.Update(Measure(sep: true, diamond: true, px: 108, rightGap: 0.07, incomplete: false, sepWidth: 0.50), t0.AddMilliseconds(120));
+        var l2c = tracker.Update(Measure(sep: true, diamond: true, px: 116, rightGap: 0.06, incomplete: false, sepWidth: 0.50), t0.AddMilliseconds(160));
+
+        Assert.Equal(DialogueDiagnosticState.Typing, l2a.State);
+        Assert.Equal(DialogueDiagnosticState.Typing, l2b.State);
+        Assert.Equal(DialogueDiagnosticState.Typing, l2c.State);
     }
 
     [Fact]
@@ -166,8 +214,8 @@ public class DialogueDetectorTests
             Assert.False(s.WouldClickNow);
         }
 
-        // Choice / locked screen (separator present, bottom diamond absent)
-        var choice = tracker.Update(Measure(sep: true, diamond: false, px: 500, rightGap: 0.50, incomplete: true), t0.AddMilliseconds(350));
+        // Choice / locked screen (separator present, bottom diamond absent, static text)
+        var choice = tracker.Update(Measure(sep: true, diamond: false, px: 500, rightGap: 0.04, incomplete: false), t0.AddMilliseconds(350));
         Assert.Equal(DialogueDiagnosticState.WaitingChoiceOrLock, choice.State);
         Assert.False(choice.WouldClickNow);
         Assert.Equal(0, choice.SimulatedClickCount);
@@ -183,11 +231,12 @@ public class DialogueDetectorTests
         var l1 = tracker.Update(Measure(sep: true, diamond: true, px: 2000, rightGap: 0.04, incomplete: false, sepWidth: 0.65), t0);
         Assert.Equal(DialogueDiagnosticState.Revealed, l1.State);
 
-        // Line 2 has noticeably different separator width & starts incomplete
+        // Line 2 has noticeably different separator width & starts incomplete -> immediately TYPING
         var l2a = tracker.Update(Measure(sep: true, diamond: true, px: 250, rightGap: 0.60, incomplete: true, sepWidth: 0.42), t0.AddMilliseconds(100));
-        Assert.Equal(DialogueDiagnosticState.LineStarting, l2a.State);
+        Assert.Equal(DialogueDiagnosticState.Typing, l2a.State);
+        Assert.False(l2a.WouldClickNow);
 
-        var l2b = tracker.Update(Measure(sep: true, diamond: true, px: 380, rightGap: 0.52, incomplete: true, sepWidth: 0.42), t0.AddMilliseconds(200));
+        var l2b = tracker.Update(Measure(sep: true, diamond: true, px: 380, rightGap: 0.52, incomplete: true, sepWidth: 0.42), t0.AddMilliseconds(210));
         Assert.Equal(DialogueDiagnosticState.Typing, l2b.State);
         Assert.True(l2b.WouldClickNow);
         Assert.Equal(1, l2b.SimulatedClickCount);

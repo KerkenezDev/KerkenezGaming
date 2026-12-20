@@ -33,9 +33,9 @@ internal sealed class DialogueDiagnosticController : IDisposable
     public DialogueDiagnosticController(GlobalKeyboardHookService sharedHook, Dispatcher dispatcher)
     {
         _hook = sharedHook ?? throw new ArgumentNullException(nameof(sharedHook));
-        _timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
+        _timer = new DispatcherTimer(DispatcherPriority.Normal, dispatcher)
         {
-            Interval = TimeSpan.FromMilliseconds(50)
+            Interval = TimeSpan.FromMilliseconds(40)
         };
         _timer.Tick += (_, _) => ScanTick();
         _hook.RawKeyEvent += OnRawKeyEvent;
@@ -99,7 +99,7 @@ internal sealed class DialogueDiagnosticController : IDisposable
         var gapPct = (int)Math.Round(snap.RightGapRatio * 100.0);
 
         var metrics =
-            $"{sep}{dia}{tl}  px:{snap.WhitePixelCount} ({sign}{snap.DeltaWhitePixels})  gap:{gapPct}%  sim:{snap.SimulatedClickCount}  {snap.CaptureAndAnalyzeMs:0.0}ms";
+            $"{sep}{dia}{tl}  px:{snap.WhitePixelCount} ({sign}{snap.DeltaWhitePixels})  gap:{gapPct}%  sim:{snap.SimulatedClickCount}  {snap.CaptureAndAnalyzeMs:0.0}ms  [{snap.Reason}]";
 
         return new DialogueDiagnosticOverlayState(
             IsVisible: true,

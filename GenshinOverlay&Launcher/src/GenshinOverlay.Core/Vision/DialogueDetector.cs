@@ -23,7 +23,7 @@ public static class DialogueDetector
         var roiX = Math.Clamp((w - roiW) / 2, 0, Math.Max(0, w - 1));
         roiW = Math.Clamp(roiW, 1, w - roiX);
 
-        var roiY = Math.Clamp((int)Math.Floor(h * 0.78), 0, Math.Max(0, h - 1));
+        var roiY = Math.Clamp((int)Math.Floor(h * 0.76), 0, Math.Max(0, h - 1));
         var roiBottom = Math.Clamp((int)Math.Ceiling(h * 0.995), roiY + 1, h);
         var roiH = Math.Max(1, roiBottom - roiY);
 
@@ -112,7 +112,7 @@ public static class DialogueDetector
             RightGapRatio: rightGapRatio,
             FillRatio: fillRatio,
             IsLine1Incomplete: isLine1Incomplete,
-            IsDialogueActive: hasBottomDiamond);
+            IsDialogueActive: hasBottomDiamond || hasTopLeftControl);
     }
 
     private static bool DetectTopLeftControl(BgraFrame topLeftRoi)
@@ -181,15 +181,15 @@ public static class DialogueDetector
             }
         }
 
-        var threshold = Math.Max(12, (int)Math.Round(clientH * clientH * 0.000025));
+        var threshold = Math.Max(12, (int)Math.Round(clientH * clientH * 0.000028));
         return goldCount >= threshold;
     }
 
     private static (bool Found, int SepY, int SepL, int SepR, double Density)
         FindCenteredGoldenSeparator(BgraFrame bottomRoi, int clientW, int clientH)
     {
-        var yStartClient = Math.Max(bottomRoi.RoiInClient.Y, (int)Math.Floor(clientH * 0.78));
-        var yEndClient = Math.Min(bottomRoi.RoiInClient.Bottom - 1, (int)Math.Ceiling(clientH * 0.875));
+        var yStartClient = Math.Max(bottomRoi.RoiInClient.Y, (int)Math.Floor(clientH * 0.76));
+        var yEndClient = Math.Min(bottomRoi.RoiInClient.Bottom - 1, (int)Math.Ceiling(clientH * 0.895));
 
         var refSpanHalf = (int)Math.Round(Math.Min(clientW * 0.40, clientH * 0.74));
         var centerX = clientW / 2;
@@ -202,9 +202,9 @@ public static class DialogueDetector
         }
 
         var stepX = Math.Max(1, clientH / 800);
-        var minSpan = Math.Max(40, (int)Math.Round(clientH * 0.14));
+        var minSpan = Math.Max(32, (int)Math.Round(clientH * 0.08));
         var maxCenterOffset = Math.Max(20.0, clientW * 0.035);
-        var minSamples = Math.Max(20, 40 / stepX);
+        var minSamples = Math.Max(16, 32 / stepX);
 
         var rx0 = xStartClient - bottomRoi.RoiInClient.X;
         var rx1 = xEndClient - bottomRoi.RoiInClient.X;
@@ -345,7 +345,7 @@ public static class DialogueDetector
     }
 
     private static bool IsWarmGold(byte r, byte g, byte b) =>
-        r > 130 && g > 95 && (r - b) > 45 && (g - b) > 20 && r >= g;
+        r > 105 && g > 75 && (r - b) > 35 && (g - b) > 15 && r >= g;
 
     private static bool IsNeutralBrightWhite(byte r, byte g, byte b)
     {
