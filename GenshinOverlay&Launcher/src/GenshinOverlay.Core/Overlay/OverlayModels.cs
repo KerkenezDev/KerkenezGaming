@@ -49,12 +49,19 @@ public sealed record MacroCornerMarkerRenderState(
     DipRect CornerRect,
     string ColorHex);
 
+public sealed record DialogueDiagnosticOverlayState(
+    bool IsVisible,
+    string BadgeText,
+    string AccentHex,
+    string MetricsText);
+
 public sealed record OverlayFramePlan(
     bool ShouldShowWindow,
     DipRect WindowDipRect,
     double Opacity,
     IReadOnlyDictionary<PartySlotIndex, OverlaySlotRenderState> Slots,
-    IReadOnlyList<MacroCornerMarkerRenderState>? MacroMarkers = null)
+    IReadOnlyList<MacroCornerMarkerRenderState>? MacroMarkers = null,
+    DialogueDiagnosticOverlayState? DialogueDiagnostic = null)
 {
     public IReadOnlyList<MacroCornerMarkerRenderState> ActiveMacroMarkers => MacroMarkers ?? [];
 
@@ -63,5 +70,6 @@ public sealed record OverlayFramePlan(
         WindowDipRect: default,
         Opacity: 0.0,
         Slots: new Dictionary<PartySlotIndex, OverlaySlotRenderState>(),
-        MacroMarkers: []);
+        MacroMarkers: [],
+        DialogueDiagnostic: null);
 }

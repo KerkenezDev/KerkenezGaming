@@ -91,6 +91,8 @@ public partial class FlyoutWindow : Window
     private readonly bool _isPopout;
     private readonly Action? _popOutAction;
     private readonly Action? _onAnyConfigSaved;
+    private readonly Action<bool>? _setDialogueDiagEnabled;
+    private readonly Action? _resetDialogueDiag;
     private readonly DispatcherTimer _liveTimerRefresh;
 
     private HwndSource? _hwndSource;
@@ -143,7 +145,9 @@ public partial class FlyoutWindow : Window
         Action exitAction,
         bool isPopout = false,
         Action? popOutAction = null,
-        Action? onAnyConfigSaved = null)
+        Action? onAnyConfigSaved = null,
+        Action<bool>? setDialogueDiagEnabled = null,
+        Action? resetDialogueDiag = null)
     {
         InitializeComponent();
 
@@ -172,6 +176,8 @@ public partial class FlyoutWindow : Window
         _isPopout = isPopout;
         _popOutAction = popOutAction;
         _onAnyConfigSaved = onAnyConfigSaved;
+        _setDialogueDiagEnabled = setDialogueDiagEnabled;
+        _resetDialogueDiag = resetDialogueDiag;
 
         ConfigureWindowChromeMode();
 
@@ -247,6 +253,79 @@ public partial class FlyoutWindow : Window
             PopOutButton.Visibility = Visibility.Visible;
             FooterActionButton.Content = "Exit App";
         }
+    }
+
+    public void SetDialogueDiagToggleState(bool enabled)
+    {
+        _loadingControls = true;
+        try
+        {
+            DialogueDiagEnabledCheckBox.IsChecked = enabled;
+            if (!enabled)
+            {
+                DialogueDiagLiveStatusText.Text = "Off";
+                DialogueDiagLogText.Text = "No transitions yet.";
+            }
+        }
+        finally
+        {
+            _loadingControls = false;
+        }
+    }
+
+    public void UpdateDialogueDiagnostic(
+        DialogueDiagnosticSnapshot snapshot,
+        IReadOnlyList<DialogueTransitionLogEntry> transitions)
+    {
+        var enabled = DialogueDiagEnabledCheckBox.IsChecked == true;
+        if (!enabled)
+        {
+            DialogueDiagLiveStatusText.Text = "Off";
+            return;
+        }
+
+        var sign = snapshot.DeltaWhitePixels >= 0 ? "+" : string.Empty;
+        var flags =
+            $"{(snapshot.HasSeparator ? "S" : "-")}{(snapshot.HasBottomDiamond ? "D" : "-")}{(snapshot.HasTopLeftControl ? "T" : "-")}";
+        DialogueDiagLiveStatusText.Text =
+            $"{snapshot.State} [{flags}]  px:{snapshot.WhitePixelCount} ({sign}{snapshot.DeltaWhitePixels})  gap:{snapshot.RightGapRatio:P0}  sim:{snapshot.SimulatedClickCount}  {snapshot.CaptureAndAnalyzeMs:0.0}ms";
+
+        if (transitions.Count == 0)
+        {
+            DialogueDiagLogText.Text = "No transitions yet.";
+            return;
+        }
+
+        var lines = transitions
+            .Take(8)
+            .Select(e =>
+            {
+                var clickMark = e.SimulatedClick ? " *CLICK*" : string.Empty;
+                var dSign = e.DeltaWhitePixels >= 0 ? "+" : string.Empty;
+                return $"{e.TimestampUtc.ToLocalTime():HH:mm:ss.ff}  {e.State,-11}{clickMark}  px:{e.WhitePixelCount} ({dSign}{e.DeltaWhitePixels})  {e.Reason}";
+            });
+        DialogueDiagLogText.Text = string.Join(Environment.NewLine, lines);
+    }
+
+    private void OnDialogueDiagToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        var enabled = DialogueDiagEnabledCheckBox.IsChecked == true;
+        _setDialogueDiagEnabled?.Invoke(enabled);
+        ShowLaunchFeedback(
+            true,
+            enabled
+                ? "Dialogue diagnostic active (read-only). Open a conversation in Genshin to see the top-center pill."
+                : "Dialogue diagnostic stopped.");
+    }
+
+    private void OnResetDialogueDiagClick(object sender, RoutedEventArgs e)
+    {
+        _resetDialogueDiag?.Invoke();
     }
 
     public void RefreshFromSharedConfig()

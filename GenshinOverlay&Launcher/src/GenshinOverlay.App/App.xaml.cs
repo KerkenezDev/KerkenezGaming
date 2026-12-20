@@ -27,6 +27,7 @@ public partial class App : Application
     private GlobalKeyboardHookService? _keyboardHook;
     private CombatSessionController? _combatController;
     private MacroSessionController? _macroController;
+    private DialogueDiagnosticController? _dialogueDiagController;
     private HudDetectionController? _hudController;
     private OverlayRenderController? _overlayController;
     private FlyoutWindow? _flyoutWindow;
@@ -66,6 +67,8 @@ public partial class App : Application
         _macroController = new MacroSessionController(_keyboardHook);
         _macroController.SyncSettings(_config.Macros);
 
+        _dialogueDiagController = new DialogueDiagnosticController(_keyboardHook, Dispatcher);
+
         _hudController = new HudDetectionController(_config, Dispatcher);
         _hudController.CalibrationSaved += () =>
         {
@@ -83,7 +86,8 @@ public partial class App : Application
             _config,
             () => _combatController.GetCurrentSnapshot(),
             () => _macroController.GetRunningMacroIds(),
-            Dispatcher);
+            Dispatcher,
+            () => _dialogueDiagController.ToOverlayState());
 
         _flyoutWindow = CreateWindow(isPopout: false);
         _flyoutWindow.IsVisibleChanged += (_, _) =>
@@ -98,6 +102,14 @@ public partial class App : Application
                 _overlayController?.UpdateRunningMacros();
                 _flyoutWindow?.UpdateRunningMacros(ids);
                 _popoutWindow?.UpdateRunningMacros(ids);
+            });
+
+        _dialogueDiagController.SnapshotUpdated += (snap, log) =>
+            Dispatcher.Invoke(() =>
+            {
+                _overlayController?.UpdateDialogueDiagnostic();
+                _flyoutWindow?.UpdateDialogueDiagnostic(snap, log);
+                _popoutWindow?.UpdateDialogueDiagnostic(snap, log);
             });
 
         _hudController.HudStateChanged += result => Dispatcher.Invoke(() =>
@@ -192,7 +204,19 @@ public partial class App : Application
             RequestExit,
             isPopout: isPopout,
             popOutAction: isPopout ? null : OpenOrFocusPopoutWindow,
-            onAnyConfigSaved: () => SyncSiblingWindow(isPopout));
+            onAnyConfigSaved: () => SyncSiblingWindow(isPopout),
+            setDialogueDiagEnabled: enabled =>
+            {
+                _dialogueDiagController!.SetEnabled(enabled);
+                _flyoutWindow?.SetDialogueDiagToggleState(enabled);
+                _popoutWindow?.SetDialogueDiagToggleState(enabled);
+                _overlayController?.UpdateDialogueDiagnostic();
+            },
+            resetDialogueDiag: () =>
+            {
+                _dialogueDiagController!.ResetCounters();
+                _overlayController?.UpdateDialogueDiagnostic();
+            });
 
     private void OpenOrFocusPopoutWindow()
     {
@@ -223,6 +247,12 @@ public partial class App : Application
         if (_macroController is not null)
         {
             _popoutWindow.UpdateRunningMacros(_macroController.GetRunningMacroIds());
+        }
+
+        if (_dialogueDiagController is not null)
+        {
+            _popoutWindow.SetDialogueDiagToggleState(_dialogueDiagController.IsEnabled);
+            _popoutWindow.UpdateDialogueDiagnostic(_dialogueDiagController.Current, _dialogueDiagController.RecentTransitions);
         }
 
         _popoutWindow.SetHotkeyStatus(_flyoutHotkeyStatus.Success, _flyoutHotkeyStatus.Error);
@@ -267,6 +297,7 @@ public partial class App : Application
         _combatController?.SetGameFocused(snapshot.IsForeground);
         _macroController?.SetGameFocused(snapshot.IsForeground);
         _hudController?.UpdateGameSnapshot(snapshot);
+        _dialogueDiagController?.UpdateGameSnapshot(snapshot);
         _overlayController?.UpdateGameSnapshot(snapshot, Win32ScreenCaptureService.GetWindowDpiScale(snapshot.MainWindowHandle));
         _flyoutWindow?.UpdateGameState(snapshot);
         _popoutWindow?.UpdateGameState(snapshot);
@@ -386,6 +417,7 @@ public partial class App : Application
         _gameMonitor?.Dispose();
         _overlayController?.Dispose();
         _hudController?.Dispose();
+        _dialogueDiagController?.Dispose();
         _macroController?.Dispose();
         _combatController?.Dispose();
         _keyboardHook?.Dispose();

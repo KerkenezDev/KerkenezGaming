@@ -285,12 +285,30 @@ public partial class OverlayWindow : Window
         }
 
         ApplyMacroMarkers(plan.ActiveMacroMarkers);
+        ApplyDialogueDiagnostic(plan.DialogueDiagnostic);
 
         if (!IsVisible)
         {
             Show();
             EnsureTopmostNoActivate();
         }
+    }
+
+    private void ApplyDialogueDiagnostic(DialogueDiagnosticOverlayState? state)
+    {
+        if (state is null || !state.IsVisible)
+        {
+            DialogueDiagnosticPill.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var accent = GetCachedMarkerBrush(state.AccentHex);
+        DialogueDiagDot.Fill = accent;
+        DialogueDiagStateText.Foreground = accent;
+        DialogueDiagStateText.Text = state.BadgeText;
+        DialogueDiagMetricsText.Text = state.MetricsText;
+        DialogueDiagnosticPill.BorderBrush = accent;
+        DialogueDiagnosticPill.Visibility = Visibility.Visible;
     }
 
     private void ApplyMacroMarkers(IReadOnlyList<MacroCornerMarkerRenderState> markers)
