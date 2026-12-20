@@ -5,6 +5,7 @@ using GenshinOverlay.App.UI;
 using GenshinOverlay.Core.Combat;
 using GenshinOverlay.Core.Config;
 using GenshinOverlay.Core.Models;
+using GenshinOverlay.Core.Monitoring;
 using GenshinOverlay.Core.Overlay;
 using GenshinOverlay.Core.Vision;
 
@@ -14,23 +15,29 @@ internal sealed class OverlayRenderController : IDisposable
 {
     private readonly AppConfig _config;
     private readonly Func<CombatEngineSnapshot> _getCombatSnapshot;
+    private readonly Func<IReadOnlyCollection<string>> _getRunningMacroIds;
     private readonly OverlayWindow _window;
     private readonly DispatcherTimer _renderTimer;
     private readonly Stopwatch _previewWatch = new();
 
     private HudDetectionResult _hudResult = HudDetectionResult.Hidden(default, 1.0);
+    private ScreenRect _gameClientRect;
+    private double _gameDpiScale = 1.0;
     private bool _gameFocused;
     private TimeSpan _previewDuration;
     private bool _isPreviewActive;
+    private bool _isMacroMarkerPreviewOnly;
     private bool _disposed;
 
     public OverlayRenderController(
         AppConfig config,
         Func<CombatEngineSnapshot> getCombatSnapshot,
+        Func<IReadOnlyCollection<string>> getRunningMacroIds,
         Dispatcher dispatcher)
     {
         _config = config;
         _getCombatSnapshot = getCombatSnapshot;
+        _getRunningMacroIds = getRunningMacroIds;
         _window = new OverlayWindow();
 
         _renderTimer = new DispatcherTimer(DispatcherPriority.Render, dispatcher)
@@ -40,15 +47,32 @@ internal sealed class OverlayRenderController : IDisposable
         _renderTimer.Tick += (_, _) => RenderTick();
     }
 
-    public void UpdateGameFocused(bool focused)
+    public void UpdateGameSnapshot(GameProcessSnapshot snapshot, double dpiScale)
     {
-        _gameFocused = focused;
+        _gameFocused = snapshot.IsForeground;
+        _gameClientRect = snapshot.ClientRect;
+        _gameDpiScale = double.IsFinite(dpiScale) && dpiScale >= 0.5 ? dpiScale : 1.0;
+        UpdateTimerState();
+    }
+
+    public void UpdateRunningMacros()
+    {
         UpdateTimerState();
     }
 
     public void UpdateHudState(HudDetectionResult hudResult)
     {
         _hudResult = hudResult;
+        if (!hudResult.ClientRect.IsEmpty)
+        {
+            _gameClientRect = hudResult.ClientRect;
+        }
+
+        if (double.IsFinite(hudResult.DpiScale) && hudResult.DpiScale >= 0.5)
+        {
+            _gameDpiScale = hudResult.DpiScale;
+        }
+
         UpdateTimerState();
     }
 
@@ -66,6 +90,17 @@ internal sealed class OverlayRenderController : IDisposable
     public void StartPreview(TimeSpan duration)
     {
         _previewDuration = duration;
+        _isMacroMarkerPreviewOnly = false;
+        _previewWatch.Restart();
+        _isPreviewActive = true;
+        UpdateTimerState();
+        RenderTick();
+    }
+
+    public void StartMacroMarkerPreview(TimeSpan duration)
+    {
+        _previewDuration = duration;
+        _isMacroMarkerPreviewOnly = true;
         _previewWatch.Restart();
         _isPreviewActive = true;
         UpdateTimerState();
@@ -78,6 +113,11 @@ internal sealed class OverlayRenderController : IDisposable
         return TimeSpan.FromMilliseconds(1000.0 / hz);
     }
 
+    private ScreenRect GetEffectiveClientRect() =>
+        _hudResult.IsHudVisible && !_hudResult.ClientRect.IsEmpty
+            ? _hudResult.ClientRect
+            : _gameClientRect;
+
     private void UpdateTimerState()
     {
         if (_disposed)
@@ -85,16 +125,22 @@ internal sealed class OverlayRenderController : IDisposable
             return;
         }
 
-        var shouldRun = _isPreviewActive
-                        || (_config.Overlay.Enabled && _gameFocused && _hudResult.IsHudVisible);
+        var hasCombatOverlay = _config.Overlay.Enabled && _gameFocused && _hudResult.IsHudVisible;
+        var hasActiveMacroMarkers = _gameFocused && !GetEffectiveClientRect().IsEmpty && ResolveActiveMacroMarkers().Count > 0;
 
-        if (shouldRun)
+        if (_isPreviewActive || hasCombatOverlay)
         {
             if (!_renderTimer.IsEnabled)
             {
                 _renderTimer.Start();
             }
 
+            RenderTick();
+        }
+        else if (hasActiveMacroMarkers)
+        {
+            // Corner markers are static while running, so render immediately with zero timer polling.
+            _renderTimer.Stop();
             RenderTick();
         }
         else
@@ -116,25 +162,133 @@ internal sealed class OverlayRenderController : IDisposable
             if (_previewWatch.Elapsed >= _previewDuration)
             {
                 _isPreviewActive = false;
+                _isMacroMarkerPreviewOnly = false;
                 _previewWatch.Stop();
                 UpdateTimerState();
                 return;
             }
 
-            RenderPreviewFrame();
+            if (_isMacroMarkerPreviewOnly)
+            {
+                RenderMacroMarkerPreviewFrame();
+            }
+            else
+            {
+                RenderPreviewFrame();
+            }
+
             return;
         }
 
-        if (!_config.Overlay.Enabled || !_gameFocused || !_hudResult.IsHudVisible)
+        if (!_gameFocused)
         {
             _window.HideOverlay();
             return;
         }
 
-        var (dpiX, dpiY) = ResolveWindowDpiScale(_hudResult.DpiScale);
-        var combat = _getCombatSnapshot();
-        var plan = OverlayLayoutCalculator.BuildFrame(_hudResult, combat, _config.Overlay, dpiX, dpiY);
+        var effectiveHud = _hudResult.IsHudVisible && !_hudResult.ClientRect.IsEmpty
+            ? _hudResult
+            : HudDetectionResult.Hidden(_gameClientRect, _gameDpiScale);
+
+        if (effectiveHud.ClientRect.IsEmpty)
+        {
+            _window.HideOverlay();
+            return;
+        }
+
+        var activeMarkers = ResolveActiveMacroMarkers();
+        var shouldRenderCombat = _config.Overlay.Enabled && effectiveHud.IsHudVisible;
+        if (!shouldRenderCombat && activeMarkers.Count == 0)
+        {
+            _window.HideOverlay();
+            return;
+        }
+
+        var (dpiX, dpiY) = ResolveWindowDpiScale(effectiveHud.DpiScale);
+        var combat = shouldRenderCombat ? _getCombatSnapshot() : new CombatEngineSnapshot(null, new Dictionary<PartySlotIndex, SlotTimerSnapshot>());
+        var plan = OverlayLayoutCalculator.BuildFrame(
+            effectiveHud,
+            combat,
+            _config.Overlay,
+            dpiX,
+            dpiY,
+            activeMarkers,
+            _config.Macros.IndicatorSizeDip);
         _window.ApplyFrame(plan, _config.Overlay);
+    }
+
+    private void RenderMacroMarkerPreviewFrame()
+    {
+        var screenW = SystemParameters.PrimaryScreenWidth;
+        var screenH = SystemParameters.PrimaryScreenHeight;
+        var source = PresentationSource.FromVisual(_window);
+        var dpiX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        var dpiY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+
+        var physW = (int)Math.Round(screenW * dpiX);
+        var physH = (int)Math.Round(screenH * dpiY);
+        var client = new ScreenRect(0, 0, physW, physH);
+
+        var markers = ResolvePreviewMacroMarkers();
+        var previewHud = HudDetectionResult.Hidden(client, dpiX);
+        var emptyCombat = new CombatEngineSnapshot(null, new Dictionary<PartySlotIndex, SlotTimerSnapshot>());
+        var plan = OverlayLayoutCalculator.BuildFrame(
+            previewHud,
+            emptyCombat,
+            _config.Overlay,
+            dpiX,
+            dpiY,
+            markers,
+            _config.Macros.IndicatorSizeDip);
+        _window.ApplyFrame(plan, _config.Overlay);
+    }
+
+    private List<ActiveMacroMarkerInput> ResolveActiveMacroMarkers()
+    {
+        if (!_config.Macros.EngineEnabled || _config.Macros.Macros.Count == 0)
+        {
+            return [];
+        }
+
+        var runningIds = _getRunningMacroIds();
+        if (runningIds.Count == 0)
+        {
+            return [];
+        }
+
+        var runningSet = runningIds as HashSet<string> ?? new HashSet<string>(runningIds, StringComparer.Ordinal);
+        var result = new List<ActiveMacroMarkerInput>(Math.Min(4, runningSet.Count));
+        foreach (var macro in _config.Macros.Macros)
+        {
+            if (macro.IndicatorCorner != MacroIndicatorCorner.None && runningSet.Contains(macro.Id))
+            {
+                result.Add(new ActiveMacroMarkerInput(macro.IndicatorCorner, macro.IndicatorColorHex));
+            }
+        }
+
+        return result;
+    }
+
+    private List<ActiveMacroMarkerInput> ResolvePreviewMacroMarkers()
+    {
+        var configured = _config.Macros.Macros
+            .Where(m => m.IndicatorCorner != MacroIndicatorCorner.None)
+            .Select(m => new ActiveMacroMarkerInput(m.IndicatorCorner, m.IndicatorColorHex))
+            .ToList();
+
+        if (configured.Count > 0)
+        {
+            return configured;
+        }
+
+        // Fallback when no macro has a corner assigned yet: preview all 4 corners in default lime.
+        return
+        [
+            new(MacroIndicatorCorner.TopLeft, MacroDefinition.DefaultIndicatorColorHex),
+            new(MacroIndicatorCorner.TopRight, MacroDefinition.DefaultIndicatorColorHex),
+            new(MacroIndicatorCorner.BottomLeft, MacroDefinition.DefaultIndicatorColorHex),
+            new(MacroIndicatorCorner.BottomRight, MacroDefinition.DefaultIndicatorColorHex)
+        ];
     }
 
     private void RenderPreviewFrame()
@@ -210,7 +364,15 @@ internal sealed class OverlayRenderController : IDisposable
         };
 
         var previewCombat = new CombatEngineSnapshot(PartySlotIndex.Slot2, slots);
-        var plan = OverlayLayoutCalculator.BuildFrame(previewHud, previewCombat, _config.Overlay, dpiX, dpiY);
+        var previewMarkers = ResolvePreviewMacroMarkers();
+        var plan = OverlayLayoutCalculator.BuildFrame(
+            previewHud,
+            previewCombat,
+            _config.Overlay,
+            dpiX,
+            dpiY,
+            previewMarkers,
+            _config.Macros.IndicatorSizeDip);
         _window.ApplyFrame(plan, _config.Overlay);
     }
 

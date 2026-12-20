@@ -885,6 +885,37 @@
                                             IsEnabled="False"
                                             Click="OnMacroStopAllClick" />
                                 </Grid>
+
+                                <Border Height="1" Background="{StaticResource SubtleBorderBrush}" Margin="0,9,0,8" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="Corner Marker Size (px)"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               FontSize="11"
+                                               VerticalAlignment="Center" />
+                                    <TextBox x:Name="MacroIndicatorSizeTextBox"
+                                             Grid.Column="1"
+                                             Width="52"
+                                             Style="{StaticResource KerkenezTextBoxStyle}"
+                                             Padding="7,3"
+                                             FontSize="11"
+                                             VerticalAlignment="Center"
+                                             ToolTip="Triangle corner marker size (8–48 px)"
+                                             TextChanged="OnMacroIndicatorSizeChanged" />
+                                    <Button Grid.Column="3"
+                                            Content="Preview Corners"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="9,4"
+                                            FontSize="10.5"
+                                            Click="OnPreviewMacroMarkersClick" />
+                                </Grid>
                             </StackPanel>
                         </Border>
 
@@ -1024,6 +1055,48 @@
                                     </Grid>
                                     <StackPanel x:Name="MacroSequenceStepsHost" />
                                 </StackPanel>
+
+                                <!-- Active Corner Triangle Marker -->
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="122" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Active Corner Marker" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                        <ComboBox x:Name="MacroIndicatorCornerComboBox"
+                                                  Style="{StaticResource KerkenezComboBoxStyle}"
+                                                  DisplayMemberPath="Label"
+                                                  SelectedValuePath="Corner"
+                                                  SelectionChanged="OnMacroIndicatorCornerChanged" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Marker Color (Hex)" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,3" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="6" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="MacroIndicatorColorPreview"
+                                                    Grid.Column="0"
+                                                    Width="18"
+                                                    Height="18"
+                                                    CornerRadius="4"
+                                                    BorderThickness="1"
+                                                    BorderBrush="{StaticResource SubtleBorderBrush}"
+                                                    Background="#00FF00"
+                                                    VerticalAlignment="Center" />
+                                            <TextBox x:Name="MacroIndicatorColorTextBox"
+                                                     Grid.Column="2"
+                                                     Style="{StaticResource KerkenezTextBoxStyle}"
+                                                     Padding="7,4"
+                                                     FontSize="11"
+                                                     TextChanged="OnMacroIndicatorColorTextChanged" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
 
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
                                     <Button Content="Cancel"

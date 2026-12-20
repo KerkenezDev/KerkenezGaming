@@ -27,6 +27,16 @@ public partial class FlyoutWindow : Window
     private sealed record StripModeOption(StripFillMode Mode, string Label);
     private sealed record RefreshRateOption(int Hz, string Label);
     private sealed record MacroModeOption(MacroMode Mode, string Label);
+    private sealed record MacroCornerOption(MacroIndicatorCorner Corner, string Label);
+
+    private static readonly MacroCornerOption[] MacroCornerOptions =
+    [
+        new(MacroIndicatorCorner.None, "None (no marker)"),
+        new(MacroIndicatorCorner.BottomLeft, "Bottom-Left"),
+        new(MacroIndicatorCorner.BottomRight, "Bottom-Right"),
+        new(MacroIndicatorCorner.TopLeft, "Top-Left"),
+        new(MacroIndicatorCorner.TopRight, "Top-Right")
+    ];
 
     private static readonly MacroModeOption[] MacroModeOptions =
     [
@@ -72,6 +82,7 @@ public partial class FlyoutWindow : Window
     private readonly Action _onMacrosChanged;
     private readonly Action _stopAllMacrosAction;
     private readonly Func<IReadOnlyCollection<string>> _getRunningMacroIds;
+    private readonly Action _previewMacroMarkersAction;
     private readonly Action _onCombatConfigChanged;
     private readonly Func<CombatEngineSnapshot> _getCombatSnapshot;
     private readonly Func<bool> _isHookActive;
@@ -124,6 +135,7 @@ public partial class FlyoutWindow : Window
         Action onMacrosChanged,
         Action stopAllMacrosAction,
         Func<IReadOnlyCollection<string>> getRunningMacroIds,
+        Action previewMacroMarkersAction,
         Action onCombatConfigChanged,
         Func<CombatEngineSnapshot> getCombatSnapshot,
         Func<bool> isHookActive,
@@ -151,6 +163,7 @@ public partial class FlyoutWindow : Window
         _onMacrosChanged = onMacrosChanged;
         _stopAllMacrosAction = stopAllMacrosAction;
         _getRunningMacroIds = getRunningMacroIds;
+        _previewMacroMarkersAction = previewMacroMarkersAction;
         _onCombatConfigChanged = onCombatConfigChanged;
         _getCombatSnapshot = getCombatSnapshot;
         _isHookActive = isHookActive;
@@ -172,6 +185,7 @@ public partial class FlyoutWindow : Window
         OverlayStripModeComboBox.ItemsSource = StripModeOptions;
         OverlayRefreshComboBox.ItemsSource = RefreshRateOptions;
         MacroModeComboBox.ItemsSource = MacroModeOptions;
+        MacroIndicatorCornerComboBox.ItemsSource = MacroCornerOptions;
 
         LoadConfigIntoControls();
         RefreshRosterUi();
@@ -1492,6 +1506,7 @@ public partial class FlyoutWindow : Window
         try
         {
             MacroEngineEnabledCheckBox.IsChecked = _config.Macros.EngineEnabled;
+            MacroIndicatorSizeTextBox.Text = _config.Macros.IndicatorSizeDip.ToString(CultureInfo.InvariantCulture);
             UpdateMacroStatusBanner();
             RenderMacroCards();
         }
@@ -1572,6 +1587,46 @@ public partial class FlyoutWindow : Window
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
+
+            if (macro.IndicatorCorner != MacroIndicatorCorner.None)
+            {
+                var cornerGlyph = macro.IndicatorCorner switch
+                {
+                    MacroIndicatorCorner.TopLeft => "◤",
+                    MacroIndicatorCorner.TopRight => "◥",
+                    MacroIndicatorCorner.BottomLeft => "◢",
+                    MacroIndicatorCorner.BottomRight => "◣",
+                    _ => "◢"
+                };
+
+                var markerBrush = CreateMacroColorBrush(macro.IndicatorColorHex);
+                var markerRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                markerRow.Children.Add(new TextBlock
+                {
+                    Text = cornerGlyph,
+                    Foreground = markerBrush,
+                    FontSize = 10.5,
+                    Margin = new Thickness(0, 0, 3, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                markerRow.Children.Add(new TextBlock
+                {
+                    Text = MacroDefinition.FormatIndicatorCornerName(macro.IndicatorCorner),
+                    Foreground = secondaryBrush,
+                    FontSize = 9.5,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+
+                titleRow.Children.Add(new Border
+                {
+                    Margin = new Thickness(6, 0, 0, 0),
+                    Padding = new Thickness(5, 1, 5, 1),
+                    CornerRadius = new CornerRadius(4),
+                    Background = new SolidColorBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF)),
+                    Child = markerRow
+                });
+            }
 
             if (isRunning)
             {
@@ -1690,6 +1745,9 @@ public partial class FlyoutWindow : Window
             _editingMacroTargetVk = source.TargetVirtualKey;
             MacroIntervalTextBox.Text = source.IntervalMs.ToString(CultureInfo.InvariantCulture);
             MacroJitterTextBox.Text = source.JitterMs.ToString(CultureInfo.InvariantCulture);
+            MacroIndicatorCornerComboBox.SelectedValue = source.IndicatorCorner;
+            MacroIndicatorColorTextBox.Text = source.IndicatorColorHex;
+            UpdateMacroIndicatorColorControls();
             _editingMacroSteps = source.SequenceSteps.Count > 0
                 ? source.SequenceSteps.Select(s => s.Clone()).ToList()
                 : [new MacroSequenceStep { VirtualKey = 0x46, DelayAfterMs = 120 }];
@@ -1829,6 +1887,85 @@ public partial class FlyoutWindow : Window
         UpdateMacroStatusBanner();
     }
 
+    private void OnMacroIndicatorSizeChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        if (!int.TryParse(MacroIndicatorSizeTextBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var size))
+        {
+            return;
+        }
+
+        _config.Macros.IndicatorSizeDip = Math.Clamp(size, 8, 48);
+        SaveConfig();
+        _onMacrosChanged();
+    }
+
+    private void OnPreviewMacroMarkersClick(object sender, RoutedEventArgs e)
+    {
+        _previewMacroMarkersAction();
+        ShowLaunchFeedback(true, "Showing macro corner markers for 3 seconds.");
+    }
+
+    private void OnMacroIndicatorCornerChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        UpdateMacroIndicatorColorControls();
+    }
+
+    private void OnMacroIndicatorColorTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loadingControls)
+        {
+            return;
+        }
+
+        UpdateMacroIndicatorColorPreview();
+    }
+
+    private void UpdateMacroIndicatorColorControls()
+    {
+        var corner = MacroIndicatorCornerComboBox.SelectedValue is MacroIndicatorCorner c
+            ? c
+            : MacroIndicatorCorner.None;
+        MacroIndicatorColorTextBox.IsEnabled = corner != MacroIndicatorCorner.None;
+        UpdateMacroIndicatorColorPreview();
+    }
+
+    private void UpdateMacroIndicatorColorPreview()
+    {
+        MacroIndicatorColorPreview.Background = CreateMacroColorBrush(MacroIndicatorColorTextBox.Text);
+    }
+
+    private static SolidColorBrush CreateMacroColorBrush(string? hex)
+    {
+        var normalized = OverlaySettings.NormalizeHexColor(hex, MacroDefinition.DefaultIndicatorColorHex);
+        try
+        {
+            if (ColorConverter.ConvertFromString(normalized) is Color c)
+            {
+                var brush = new SolidColorBrush(c);
+                brush.Freeze();
+                return brush;
+            }
+        }
+        catch
+        {
+            // Fall back safely.
+        }
+
+        var fallback = new SolidColorBrush(Color.FromRgb(0x00, 0xFF, 0x00));
+        fallback.Freeze();
+        return fallback;
+    }
+
     private void OnAddSampleMacroClick(object sender, RoutedEventArgs e)
     {
         _config.Macros.Macros.Add(MacroSettings.CreateSampleAutoInteract());
@@ -1940,18 +2077,36 @@ public partial class FlyoutWindow : Window
             return;
         }
 
+        var indicatorCorner = MacroIndicatorCornerComboBox.SelectedValue is MacroIndicatorCorner c
+            ? c
+            : MacroIndicatorCorner.None;
+        var indicatorColorHex = MacroIndicatorColorTextBox.Text?.Trim() ?? string.Empty;
+        if (indicatorCorner != MacroIndicatorCorner.None && !OverlaySettings.IsValidHexColor(indicatorColorHex))
+        {
+            ShowLaunchFeedback(false, "Marker color must be a valid hex code (e.g. #00FF00).");
+            return;
+        }
+
+        var existing = _editingMacroId is not null
+            ? _config.Macros.Macros.FirstOrDefault(x => x.Id == _editingMacroId)
+            : null;
+
         var mode = MacroModeComboBox.SelectedValue is MacroMode m ? m : MacroMode.ToggleRepeat;
         var def = new MacroDefinition
         {
             Id = _editingMacroId ?? Guid.NewGuid().ToString("N"),
             Name = name,
-            Enabled = true,
+            Enabled = existing?.Enabled ?? true,
             Mode = mode,
             TriggerModifiers = _editingMacroTriggerMods,
             TriggerVirtualKey = _editingMacroTriggerVk,
             TargetVirtualKey = _editingMacroTargetVk,
             IntervalMs = intervalMs,
             JitterMs = jitterMs,
+            IndicatorCorner = indicatorCorner,
+            IndicatorColorHex = OverlaySettings.IsValidHexColor(indicatorColorHex)
+                ? indicatorColorHex
+                : MacroDefinition.DefaultIndicatorColorHex,
             SequenceSteps = _editingMacroSteps.Select(s => s.Clone()).ToList()
         };
         def.Normalize();
@@ -1959,7 +2114,6 @@ public partial class FlyoutWindow : Window
         var idx = _config.Macros.Macros.FindIndex(x => x.Id == def.Id);
         if (idx >= 0)
         {
-            def.Enabled = _config.Macros.Macros[idx].Enabled;
             _config.Macros.Macros[idx] = def;
         }
         else

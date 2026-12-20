@@ -1,4 +1,5 @@
 using GenshinOverlay.Core.Combat;
+using GenshinOverlay.Core.Config;
 using GenshinOverlay.Core.Models;
 
 namespace GenshinOverlay.Core.Overlay;
@@ -41,15 +42,26 @@ public sealed record OverlaySlotRenderState(
     DurationTipState BurstTipState = DurationTipState.None,
     double BurstDurationFraction = 0.0);
 
+public sealed record ActiveMacroMarkerInput(MacroIndicatorCorner Corner, string ColorHex);
+
+public sealed record MacroCornerMarkerRenderState(
+    MacroIndicatorCorner Corner,
+    DipRect CornerRect,
+    string ColorHex);
+
 public sealed record OverlayFramePlan(
     bool ShouldShowWindow,
     DipRect WindowDipRect,
     double Opacity,
-    IReadOnlyDictionary<PartySlotIndex, OverlaySlotRenderState> Slots)
+    IReadOnlyDictionary<PartySlotIndex, OverlaySlotRenderState> Slots,
+    IReadOnlyList<MacroCornerMarkerRenderState>? MacroMarkers = null)
 {
+    public IReadOnlyList<MacroCornerMarkerRenderState> ActiveMacroMarkers => MacroMarkers ?? [];
+
     public static readonly OverlayFramePlan Hidden = new(
         ShouldShowWindow: false,
         WindowDipRect: default,
         Opacity: 0.0,
-        Slots: new Dictionary<PartySlotIndex, OverlaySlotRenderState>());
+        Slots: new Dictionary<PartySlotIndex, OverlaySlotRenderState>(),
+        MacroMarkers: []);
 }

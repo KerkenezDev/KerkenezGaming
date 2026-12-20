@@ -82,6 +82,7 @@ public partial class App : Application
         _overlayController = new OverlayRenderController(
             _config,
             () => _combatController.GetCurrentSnapshot(),
+            () => _macroController.GetRunningMacroIds(),
             Dispatcher);
 
         _flyoutWindow = CreateWindow(isPopout: false);
@@ -94,6 +95,7 @@ public partial class App : Application
         _macroController.RunningMacrosChanged += ids =>
             Dispatcher.Invoke(() =>
             {
+                _overlayController?.UpdateRunningMacros();
                 _flyoutWindow?.UpdateRunningMacros(ids);
                 _popoutWindow?.UpdateRunningMacros(ids);
             });
@@ -175,9 +177,14 @@ public partial class App : Application
             () => _hudController!.CacheEntryCount,
             () => _overlayController!.ApplySettings(),
             () => _overlayController!.StartPreview(TimeSpan.FromSeconds(5)),
-            () => _macroController!.SyncSettings(_config!.Macros),
+            () =>
+            {
+                _macroController!.SyncSettings(_config!.Macros);
+                _overlayController!.ApplySettings();
+            },
             () => _macroController!.StopAll(),
             () => _macroController!.GetRunningMacroIds(),
+            () => _overlayController!.StartMacroMarkerPreview(TimeSpan.FromSeconds(3)),
             () => _combatController!.SyncTeamAndKeybinds(_config!),
             () => _combatController!.GetCurrentSnapshot(),
             () => _combatController!.IsHookActive,
@@ -260,7 +267,7 @@ public partial class App : Application
         _combatController?.SetGameFocused(snapshot.IsForeground);
         _macroController?.SetGameFocused(snapshot.IsForeground);
         _hudController?.UpdateGameSnapshot(snapshot);
-        _overlayController?.UpdateGameFocused(snapshot.IsForeground);
+        _overlayController?.UpdateGameSnapshot(snapshot, Win32ScreenCaptureService.GetWindowDpiScale(snapshot.MainWindowHandle));
         _flyoutWindow?.UpdateGameState(snapshot);
         _popoutWindow?.UpdateGameState(snapshot);
 

@@ -222,6 +222,37 @@ public class MacroEngineTests
     }
 
     [Fact]
+    public void MacroDefinitionAndSettings_NormalizeAndCloneCornerMarkers()
+    {
+        var settings = new MacroSettings { IndicatorSizeDip = 100 };
+        var def = new MacroDefinition
+        {
+            Name = "Corner Test",
+            IndicatorCorner = (MacroIndicatorCorner)99,
+            IndicatorColorHex = "invalid"
+        };
+        settings.Macros.Add(def);
+        settings.Normalize();
+
+        Assert.Equal(48, settings.IndicatorSizeDip);
+        Assert.Equal(MacroIndicatorCorner.None, def.IndicatorCorner);
+        Assert.Equal(MacroDefinition.DefaultIndicatorColorHex, def.IndicatorColorHex);
+
+        def.IndicatorCorner = MacroIndicatorCorner.TopRight;
+        def.IndicatorColorHex = "#38bdf8";
+        def.Normalize();
+        var clone = def.Clone();
+
+        Assert.Equal(MacroIndicatorCorner.TopRight, clone.IndicatorCorner);
+        Assert.Equal("#38BDF8", clone.IndicatorColorHex);
+        Assert.Equal("Top-Right", MacroDefinition.FormatIndicatorCornerName(clone.IndicatorCorner));
+
+        var sample = MacroSettings.CreateSampleAutoInteract();
+        Assert.Equal(MacroIndicatorCorner.BottomLeft, sample.IndicatorCorner);
+        Assert.Equal(MacroDefinition.DefaultIndicatorColorHex, sample.IndicatorColorHex);
+    }
+
+    [Fact]
     public void MacroSettings_PersistRoundTripInConfigStore()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "GenshinMacroTests_" + Guid.NewGuid().ToString("N"));

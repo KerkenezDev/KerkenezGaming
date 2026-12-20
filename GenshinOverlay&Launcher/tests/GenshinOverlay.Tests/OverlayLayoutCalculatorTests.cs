@@ -235,6 +235,51 @@ public class OverlayLayoutCalculatorTests
         Assert.Equal(expected, plan.Slots[PartySlotIndex.Slot1].SkillTipState);
     }
 
+    [Theory]
+    [InlineData(1920, 1080, 1.0)]
+    [InlineData(2560, 1600, 1.5)]
+    [InlineData(3440, 1440, 1.25)]
+    public void BuildFrame_MacroCornerMarkers_FitAll4CornersAcrossResolutionsAndDpi(int widthPx, int heightPx, double dpi)
+    {
+        var client = new ScreenRect(0, 0, widthPx, heightPx);
+        var hiddenHud = HudDetectionResult.Hidden(client, dpi);
+        var disabledOverlay = new OverlaySettings { Enabled = false };
+        var markers = new List<ActiveMacroMarkerInput>
+        {
+            new(MacroIndicatorCorner.TopLeft, "#00ff00"),
+            new(MacroIndicatorCorner.TopRight, "#ff0000"),
+            new(MacroIndicatorCorner.BottomLeft, "#00ccff"),
+            new(MacroIndicatorCorner.BottomRight, "#facc15"),
+            // Duplicate corner & None must be ignored
+            new(MacroIndicatorCorner.TopLeft, "#ffffff"),
+            new(MacroIndicatorCorner.None, "#ffffff")
+        };
+
+        var plan = OverlayLayoutCalculator.BuildFrame(
+            hiddenHud,
+            CreateEmptyCombat(),
+            disabledOverlay,
+            dpi,
+            dpi,
+            markers,
+            macroIndicatorSizeDip: 14);
+
+        Assert.True(plan.ShouldShowWindow);
+        Assert.Equal(1.0, plan.Opacity, 3);
+        Assert.Empty(plan.Slots);
+        Assert.Equal(4, plan.ActiveMacroMarkers.Count);
+
+        var winW = widthPx / dpi;
+        var winH = heightPx / dpi;
+        var byCorner = plan.ActiveMacroMarkers.ToDictionary(m => m.Corner);
+
+        Assert.Equal(new DipRect(0, 0, 14, 14), byCorner[MacroIndicatorCorner.TopLeft].CornerRect);
+        Assert.Equal("#00FF00", byCorner[MacroIndicatorCorner.TopLeft].ColorHex); // first wins
+        Assert.Equal(new DipRect(winW - 14, 0, 14, 14), byCorner[MacroIndicatorCorner.TopRight].CornerRect);
+        Assert.Equal(new DipRect(0, winH - 14, 14, 14), byCorner[MacroIndicatorCorner.BottomLeft].CornerRect);
+        Assert.Equal(new DipRect(winW - 14, winH - 14, 14, 14), byCorner[MacroIndicatorCorner.BottomRight].CornerRect);
+    }
+
     private static HudDetectionResult CreateSampleHud(bool visible, bool isPartial = false)
     {
         var client = new ScreenRect(0, 0, 2560, 1600);

@@ -17,17 +17,15 @@ public static class OverlayLayoutCalculator
         CombatEngineSnapshot combat,
         OverlaySettings settings,
         double dpiScaleX,
-        double dpiScaleY)
+        double dpiScaleY,
+        IReadOnlyList<ActiveMacroMarkerInput>? activeMacroMarkers = null,
+        int macroIndicatorSizeDip = 14)
     {
         ArgumentNullException.ThrowIfNull(hud);
         ArgumentNullException.ThrowIfNull(combat);
         ArgumentNullException.ThrowIfNull(settings);
 
-        if (!settings.Enabled ||
-            !hud.IsHudVisible ||
-            hud.ClientRect.IsEmpty ||
-            hud.SlotBoxes.Count == 0 ||
-            (!settings.ShowWhiteBoxes && !settings.ShowRightStrips))
+        if (hud.ClientRect.IsEmpty)
         {
             return OverlayFramePlan.Hidden;
         }
@@ -41,10 +39,18 @@ public static class OverlayLayoutCalculator
             hud.ClientRect.Width / sx,
             hud.ClientRect.Height / sy);
 
+        var macroMarkers = BuildMacroCornerMarkers(windowDip, activeMacroMarkers, macroIndicatorSizeDip);
         var slots = new Dictionary<PartySlotIndex, OverlaySlotRenderState>(hud.SlotBoxes.Count);
 
-        foreach (var (slot, screenBox) in hud.SlotBoxes)
+        var shouldBuildSlots = settings.Enabled &&
+                               hud.IsHudVisible &&
+                               hud.SlotBoxes.Count > 0 &&
+                               (settings.ShowWhiteBoxes || settings.ShowRightStrips);
+
+        if (shouldBuildSlots)
         {
+            foreach (var (slot, screenBox) in hud.SlotBoxes)
+            {
             if (screenBox.IsEmpty)
             {
                 continue;
@@ -160,9 +166,10 @@ public static class OverlayLayoutCalculator
                 BurstDurationTipRect: burstTipRect,
                 BurstTipState: burstTipState,
                 BurstDurationFraction: burstDurFraction);
+            }
         }
 
-        if (slots.Count == 0)
+        if (slots.Count == 0 && macroMarkers.Count == 0)
         {
             return OverlayFramePlan.Hidden;
         }
@@ -170,8 +177,67 @@ public static class OverlayLayoutCalculator
         return new OverlayFramePlan(
             ShouldShowWindow: true,
             WindowDipRect: windowDip,
-            Opacity: Math.Clamp(settings.Opacity, 0.20, 1.00),
-            Slots: slots);
+            Opacity: slots.Count > 0 ? Math.Clamp(settings.Opacity, 0.20, 1.00) : 1.0,
+            Slots: slots,
+            MacroMarkers: macroMarkers);
+    }
+
+    private static List<MacroCornerMarkerRenderState> BuildMacroCornerMarkers(
+        DipRect windowDip,
+        IReadOnlyList<ActiveMacroMarkerInput>? activeMacroMarkers,
+        int macroIndicatorSizeDip)
+    {
+        if (activeMacroMarkers is null || activeMacroMarkers.Count == 0)
+        {
+            return [];
+        }
+
+        var maxAllowedSize = Math.Min(windowDip.Width, windowDip.Height) * 0.25;
+        var size = Math.Min(Math.Clamp(macroIndicatorSizeDip, 8, 48), maxAllowedSize);
+        if (size <= 0)
+        {
+            return [];
+        }
+
+        var usedCorners = new HashSet<MacroIndicatorCorner>();
+        var markers = new List<MacroCornerMarkerRenderState>(Math.Min(4, activeMacroMarkers.Count));
+
+        foreach (var input in activeMacroMarkers)
+        {
+            if (input is null || input.Corner == MacroIndicatorCorner.None || !Enum.IsDefined(input.Corner))
+            {
+                continue;
+            }
+
+            if (!usedCorners.Add(input.Corner))
+            {
+                continue;
+            }
+
+            var rect = input.Corner switch
+            {
+                MacroIndicatorCorner.TopLeft => new DipRect(0, 0, size, size),
+                MacroIndicatorCorner.TopRight => new DipRect(windowDip.Width - size, 0, size, size),
+                MacroIndicatorCorner.BottomLeft => new DipRect(0, windowDip.Height - size, size, size),
+                MacroIndicatorCorner.BottomRight => new DipRect(windowDip.Width - size, windowDip.Height - size, size, size),
+                _ => default
+            };
+
+            if (rect.IsEmpty)
+            {
+                continue;
+            }
+
+            var colorHex = OverlaySettings.NormalizeHexColor(input.ColorHex, MacroDefinition.DefaultIndicatorColorHex);
+            markers.Add(new MacroCornerMarkerRenderState(input.Corner, rect, colorHex));
+
+            if (markers.Count >= 4)
+            {
+                break;
+            }
+        }
+
+        return markers;
     }
 
     private static DurationTipState ResolveTipState(bool isDurationActive, bool isCooldownReady)

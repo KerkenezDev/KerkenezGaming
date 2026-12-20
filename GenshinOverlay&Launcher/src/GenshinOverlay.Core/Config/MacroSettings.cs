@@ -7,6 +7,15 @@ public enum MacroMode
     SimpleSequence
 }
 
+public enum MacroIndicatorCorner
+{
+    None,
+    BottomLeft,
+    BottomRight,
+    TopLeft,
+    TopRight
+}
+
 public sealed class MacroSequenceStep
 {
     public int VirtualKey { get; set; } = 0x46; // 'F'
@@ -31,6 +40,8 @@ public sealed class MacroSequenceStep
 
 public sealed class MacroDefinition
 {
+    public const string DefaultIndicatorColorHex = "#00FF00";
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "New Macro";
     public bool Enabled { get; set; } = true;
@@ -40,6 +51,8 @@ public sealed class MacroDefinition
     public int TargetVirtualKey { get; set; } = 0x46;  // 'F'
     public int IntervalMs { get; set; } = 200;
     public int JitterMs { get; set; } = 25;
+    public MacroIndicatorCorner IndicatorCorner { get; set; } = MacroIndicatorCorner.None;
+    public string IndicatorColorHex { get; set; } = DefaultIndicatorColorHex;
     public List<MacroSequenceStep> SequenceSteps { get; set; } = [];
 
     public MacroDefinition Clone(string? newId = null, string? newName = null) => new()
@@ -53,6 +66,8 @@ public sealed class MacroDefinition
         TargetVirtualKey = TargetVirtualKey,
         IntervalMs = IntervalMs,
         JitterMs = JitterMs,
+        IndicatorCorner = IndicatorCorner,
+        IndicatorColorHex = IndicatorColorHex,
         SequenceSteps = (SequenceSteps ?? []).Select(s => s.Clone()).ToList()
     };
 
@@ -69,6 +84,13 @@ public sealed class MacroDefinition
         {
             Mode = MacroMode.ToggleRepeat;
         }
+
+        if (!Enum.IsDefined(IndicatorCorner))
+        {
+            IndicatorCorner = MacroIndicatorCorner.None;
+        }
+
+        IndicatorColorHex = OverlaySettings.NormalizeHexColor(IndicatorColorHex, DefaultIndicatorColorHex);
 
         if (TriggerVirtualKey <= 0 || HotkeyConfig.IsModifierVirtualKey(TriggerVirtualKey))
         {
@@ -98,6 +120,15 @@ public sealed class MacroDefinition
 
         SequenceSteps = cleanSteps;
     }
+
+    public static string FormatIndicatorCornerName(MacroIndicatorCorner corner) => corner switch
+    {
+        MacroIndicatorCorner.BottomLeft => "Bottom-Left",
+        MacroIndicatorCorner.BottomRight => "Bottom-Right",
+        MacroIndicatorCorner.TopLeft => "Top-Left",
+        MacroIndicatorCorner.TopRight => "Top-Right",
+        _ => "None"
+    };
 
     public string FormatTriggerDisplay()
     {
@@ -134,10 +165,13 @@ public sealed class MacroSettings
     /// </summary>
     public bool EngineEnabled { get; set; } = false;
 
+    public int IndicatorSizeDip { get; set; } = 14;
+
     public List<MacroDefinition> Macros { get; set; } = [];
 
     public void Normalize()
     {
+        IndicatorSizeDip = Math.Clamp(IndicatorSizeDip, 8, 48);
         Macros ??= [];
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var clean = new List<MacroDefinition>(Macros.Count);
@@ -169,6 +203,8 @@ public sealed class MacroSettings
         TriggerVirtualKey = 0x46, // 'F'
         TargetVirtualKey = 0x46,  // 'F'
         IntervalMs = 200,
-        JitterMs = 25
+        JitterMs = 25,
+        IndicatorCorner = MacroIndicatorCorner.BottomLeft,
+        IndicatorColorHex = MacroDefinition.DefaultIndicatorColorHex
     };
 }

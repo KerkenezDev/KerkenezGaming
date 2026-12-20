@@ -67,6 +67,13 @@ public class AppConfigStoreTests : IDisposable
         var team2 = roster.CreateTeam("Team B", [kazuha.Id, null, null, null]);
         roster.SetActiveTeam(team2.Id);
 
+        config.Macros.EngineEnabled = true;
+        config.Macros.IndicatorSizeDip = 18;
+        var sampleMacro = MacroSettings.CreateSampleAutoInteract();
+        sampleMacro.IndicatorCorner = MacroIndicatorCorner.TopRight;
+        sampleMacro.IndicatorColorHex = "#38BDF8";
+        config.Macros.Macros.Add(sampleMacro);
+
         config.CombatKeybinds.SkillEKey = 0x52; // R
         config.CombatKeybinds.EnableAltSlotInstantBurst = false;
 
@@ -88,6 +95,10 @@ public class AppConfigStoreTests : IDisposable
         Assert.Equal(team1.Id, loaded.Teams[0].Id);
         Assert.Equal(0x52, loaded.CombatKeybinds.SkillEKey);
         Assert.False(loaded.CombatKeybinds.EnableAltSlotInstantBurst);
+        Assert.Equal(18, loaded.Macros.IndicatorSizeDip);
+        Assert.Single(loaded.Macros.Macros);
+        Assert.Equal(MacroIndicatorCorner.TopRight, loaded.Macros.Macros[0].IndicatorCorner);
+        Assert.Equal("#38BDF8", loaded.Macros.Macros[0].IndicatorColorHex);
     }
 
     [Fact]

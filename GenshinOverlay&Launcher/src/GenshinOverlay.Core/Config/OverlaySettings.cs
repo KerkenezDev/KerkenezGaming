@@ -83,7 +83,7 @@ public sealed partial class OverlaySettings
         return HexColorRegex().IsMatch(value.Trim());
     }
 
-    private static string NormalizeHexColor(string? value, string fallback)
+    public static string NormalizeHexColor(string? value, string fallback)
     {
         var trimmed = value?.Trim() ?? string.Empty;
         return IsValidHexColor(trimmed) ? trimmed.ToUpperInvariant() : fallback;

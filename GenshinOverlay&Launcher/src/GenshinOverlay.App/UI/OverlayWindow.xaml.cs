@@ -36,7 +36,18 @@ public partial class OverlayWindow : Window
         PartySlotIndex.Slot4
     ];
 
+    private static readonly MacroIndicatorCorner[] AllCorners =
+    [
+        MacroIndicatorCorner.TopLeft,
+        MacroIndicatorCorner.TopRight,
+        MacroIndicatorCorner.BottomLeft,
+        MacroIndicatorCorner.BottomRight
+    ];
+
     private readonly Dictionary<PartySlotIndex, SlotVisualGroup> _slotVisuals = new(4);
+    private readonly Dictionary<MacroIndicatorCorner, Polygon> _macroMarkerVisuals = new(4);
+    private readonly Dictionary<MacroIndicatorCorner, double> _lastMarkerSizes = new(4);
+    private readonly Dictionary<string, SolidColorBrush> _markerBrushCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly SolidColorBrush _trackBrush = CreateFrozenBrush(Color.FromArgb(0xB0, 0x14, 0x16, 0x20));
     private readonly SolidColorBrush _warningRedBrush = CreateFrozenBrush(Color.FromRgb(0xEF, 0x44, 0x44));
     private readonly SolidColorBrush _whiteStrokeBrush = CreateFrozenBrush(Colors.White);
@@ -56,6 +67,7 @@ public partial class OverlayWindow : Window
     {
         InitializeComponent();
         InitializeSlotVisuals();
+        InitializeMacroMarkerVisuals();
         SourceInitialized += OnWindowSourceInitialized;
     }
 
@@ -272,12 +284,78 @@ public partial class OverlayWindow : Window
             }
         }
 
+        ApplyMacroMarkers(plan.ActiveMacroMarkers);
+
         if (!IsVisible)
         {
             Show();
             EnsureTopmostNoActivate();
         }
     }
+
+    private void ApplyMacroMarkers(IReadOnlyList<MacroCornerMarkerRenderState> markers)
+    {
+        foreach (var corner in AllCorners)
+        {
+            var poly = _macroMarkerVisuals[corner];
+            MacroCornerMarkerRenderState? match = null;
+            for (var i = 0; i < markers.Count; i++)
+            {
+                if (markers[i].Corner == corner)
+                {
+                    match = markers[i];
+                    break;
+                }
+            }
+
+            if (match is null || match.CornerRect.IsEmpty)
+            {
+                poly.Visibility = Visibility.Collapsed;
+                continue;
+            }
+
+            var rect = match.CornerRect;
+            var size = rect.Width;
+            if (!_lastMarkerSizes.TryGetValue(corner, out var prevSize) || Math.Abs(prevSize - size) > 0.01)
+            {
+                _lastMarkerSizes[corner] = size;
+                poly.Points = BuildCornerTrianglePoints(corner, size);
+            }
+
+            poly.Fill = GetCachedMarkerBrush(match.ColorHex);
+            Canvas.SetLeft(poly, rect.Left);
+            Canvas.SetTop(poly, rect.Top);
+            poly.Visibility = Visibility.Visible;
+        }
+    }
+
+    private SolidColorBrush GetCachedMarkerBrush(string colorHex)
+    {
+        var key = OverlaySettings.NormalizeHexColor(colorHex, MacroDefinition.DefaultIndicatorColorHex);
+        if (_markerBrushCache.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        if (_markerBrushCache.Count >= 32)
+        {
+            _markerBrushCache.Clear();
+        }
+
+        var brush = ParseFrozenBrush(key, Color.FromRgb(0x00, 0xFF, 0x00));
+        _markerBrushCache[key] = brush;
+        return brush;
+    }
+
+    private static PointCollection BuildCornerTrianglePoints(MacroIndicatorCorner corner, double size) =>
+        corner switch
+        {
+            MacroIndicatorCorner.TopLeft => [new Point(0, 0), new Point(size, 0), new Point(0, size)],
+            MacroIndicatorCorner.TopRight => [new Point(0, 0), new Point(size, 0), new Point(size, size)],
+            MacroIndicatorCorner.BottomLeft => [new Point(0, 0), new Point(0, size), new Point(size, size)],
+            MacroIndicatorCorner.BottomRight => [new Point(size, 0), new Point(size, size), new Point(0, size)],
+            _ => []
+        };
 
     public void HideOverlay()
     {
@@ -496,6 +574,25 @@ public partial class OverlayWindow : Window
                 BurstTipFill = burstTipFill,
                 StripWarningDot = stripWarningDot
             };
+        }
+    }
+
+    private void InitializeMacroMarkerVisuals()
+    {
+        var defaultBrush = GetCachedMarkerBrush(MacroDefinition.DefaultIndicatorColorHex);
+        foreach (var corner in AllCorners)
+        {
+            var polygon = new Polygon
+            {
+                Fill = defaultBrush,
+                StrokeThickness = 0,
+                SnapsToDevicePixels = true,
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed
+            };
+
+            MacroMarkersCanvas.Children.Add(polygon);
+            _macroMarkerVisuals[corner] = polygon;
         }
     }
 
