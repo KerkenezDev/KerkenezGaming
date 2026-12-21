@@ -91,8 +91,6 @@ public partial class FlyoutWindow : Window
     private readonly bool _isPopout;
     private readonly Action? _popOutAction;
     private readonly Action? _onAnyConfigSaved;
-    private readonly Action<bool>? _setDialogueDiagEnabled;
-    private readonly Action? _resetDialogueDiag;
     private readonly DispatcherTimer _liveTimerRefresh;
 
     private HwndSource? _hwndSource;
@@ -145,9 +143,7 @@ public partial class FlyoutWindow : Window
         Action exitAction,
         bool isPopout = false,
         Action? popOutAction = null,
-        Action? onAnyConfigSaved = null,
-        Action<bool>? setDialogueDiagEnabled = null,
-        Action? resetDialogueDiag = null)
+        Action? onAnyConfigSaved = null)
     {
         InitializeComponent();
 
@@ -176,8 +172,6 @@ public partial class FlyoutWindow : Window
         _isPopout = isPopout;
         _popOutAction = popOutAction;
         _onAnyConfigSaved = onAnyConfigSaved;
-        _setDialogueDiagEnabled = setDialogueDiagEnabled;
-        _resetDialogueDiag = resetDialogueDiag;
 
         ConfigureWindowChromeMode();
 
@@ -253,79 +247,6 @@ public partial class FlyoutWindow : Window
             PopOutButton.Visibility = Visibility.Visible;
             FooterActionButton.Content = "Exit App";
         }
-    }
-
-    public void SetDialogueDiagToggleState(bool enabled)
-    {
-        _loadingControls = true;
-        try
-        {
-            DialogueDiagEnabledCheckBox.IsChecked = enabled;
-            if (!enabled)
-            {
-                DialogueDiagLiveStatusText.Text = "Off";
-                DialogueDiagLogText.Text = "No transitions yet.";
-            }
-        }
-        finally
-        {
-            _loadingControls = false;
-        }
-    }
-
-    public void UpdateDialogueDiagnostic(
-        DialogueDiagnosticSnapshot snapshot,
-        IReadOnlyList<DialogueTransitionLogEntry> transitions)
-    {
-        var enabled = DialogueDiagEnabledCheckBox.IsChecked == true;
-        if (!enabled)
-        {
-            DialogueDiagLiveStatusText.Text = "Off";
-            return;
-        }
-
-        var sign = snapshot.DeltaWhitePixels >= 0 ? "+" : string.Empty;
-        var flags =
-            $"{(snapshot.HasSeparator ? "S" : "-")}{(snapshot.HasBottomDiamond ? "D" : "-")}{(snapshot.HasTopLeftControl ? "T" : "-")}";
-        DialogueDiagLiveStatusText.Text =
-            $"{snapshot.State} [{flags}]  px:{snapshot.WhitePixelCount} ({sign}{snapshot.DeltaWhitePixels})  gap:{snapshot.RightGapRatio:P0}  sim:{snapshot.SimulatedClickCount}  {snapshot.CaptureAndAnalyzeMs:0.0}ms";
-
-        if (transitions.Count == 0)
-        {
-            DialogueDiagLogText.Text = "No transitions yet.";
-            return;
-        }
-
-        var lines = transitions
-            .Take(8)
-            .Select(e =>
-            {
-                var clickMark = e.SimulatedClick ? " *CLICK*" : string.Empty;
-                var dSign = e.DeltaWhitePixels >= 0 ? "+" : string.Empty;
-                return $"{e.TimestampUtc.ToLocalTime():HH:mm:ss.ff}  {e.State,-11}{clickMark}  px:{e.WhitePixelCount} ({dSign}{e.DeltaWhitePixels})  {e.Reason}";
-            });
-        DialogueDiagLogText.Text = string.Join(Environment.NewLine, lines);
-    }
-
-    private void OnDialogueDiagToggleChanged(object sender, RoutedEventArgs e)
-    {
-        if (_loadingControls)
-        {
-            return;
-        }
-
-        var enabled = DialogueDiagEnabledCheckBox.IsChecked == true;
-        _setDialogueDiagEnabled?.Invoke(enabled);
-        ShowLaunchFeedback(
-            true,
-            enabled
-                ? "Dialogue diagnostic active (read-only). Open a conversation in Genshin to see the top-center pill."
-                : "Dialogue diagnostic stopped.");
-    }
-
-    private void OnResetDialogueDiagClick(object sender, RoutedEventArgs e)
-    {
-        _resetDialogueDiag?.Invoke();
     }
 
     public void RefreshFromSharedConfig()
@@ -422,37 +343,6 @@ public partial class FlyoutWindow : Window
             return nint.Zero;
         }
 
-        if (msg is Win32Interop.WM_KEYDOWN or Win32Interop.WM_SYSKEYDOWN)
-        {
-            var vk = wParam.ToInt32();
-            handled = true;
-
-            if (_capturingHotkey)
-            {
-                HandleHotkeyCaptureVirtualKey(vk);
-            }
-            else if (_capturingRedetectHotkey)
-            {
-                HandleRedetectHotkeyCaptureVirtualKey(vk);
-            }
-            else if (_capturingMacroTrigger)
-            {
-                HandleMacroTriggerCaptureVirtualKey(vk);
-            }
-            else if (_capturingMacroTarget)
-            {
-                HandleMacroTargetCaptureVirtualKey(vk);
-            }
-            else if (_capturingMacroStepIndex is int stepIdx)
-            {
-                HandleMacroStepCaptureVirtualKey(stepIdx, vk);
-            }
-            else if (_capturingCombatBindTag is not null)
-            {
-                HandleCombatKeybindCaptureVirtualKey(vk);
-            }
-        }
-
         return nint.Zero;
     }
 
@@ -463,6 +353,34 @@ public partial class FlyoutWindow : Window
         _capturingMacroTarget ||
         _capturingMacroStepIndex.HasValue ||
         _capturingCombatBindTag is not null;
+
+    private void DispatchCapturedVirtualKey(int vk)
+    {
+        if (_capturingHotkey)
+        {
+            HandleHotkeyCaptureVirtualKey(vk);
+        }
+        else if (_capturingRedetectHotkey)
+        {
+            HandleRedetectHotkeyCaptureVirtualKey(vk);
+        }
+        else if (_capturingMacroTrigger)
+        {
+            HandleMacroTriggerCaptureVirtualKey(vk);
+        }
+        else if (_capturingMacroTarget)
+        {
+            HandleMacroTargetCaptureVirtualKey(vk);
+        }
+        else if (_capturingMacroStepIndex is int stepIdx)
+        {
+            HandleMacroStepCaptureVirtualKey(stepIdx, vk);
+        }
+        else if (_capturingCombatBindTag is not null)
+        {
+            HandleCombatKeybindCaptureVirtualKey(vk);
+        }
+    }
 
     public void UpdateGameState(GameProcessSnapshot snapshot)
     {
@@ -1293,8 +1211,26 @@ public partial class FlyoutWindow : Window
     {
         if (IsAnyKeyCaptureActive())
         {
-            // Handled reliably at the Win32 WndProc level (supports Alt/SysKey and prevents double processing).
             e.Handled = true;
+            if (e.IsRepeat)
+            {
+                return;
+            }
+
+            var effectiveKey = e.Key switch
+            {
+                Key.System => e.SystemKey,
+                Key.ImeProcessed => e.ImeProcessedKey,
+                Key.DeadCharProcessed => e.DeadCharProcessedKey,
+                _ => e.Key
+            };
+
+            var vk = KeyInterop.VirtualKeyFromKey(effectiveKey);
+            if (vk > 0)
+            {
+                DispatchCapturedVirtualKey(vk);
+            }
+
             return;
         }
 
@@ -1342,14 +1278,7 @@ public partial class FlyoutWindow : Window
             return;
         }
 
-        var mods = HotkeyModifiers.None;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_CONTROL) < 0) mods |= HotkeyModifiers.Control;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_MENU) < 0) mods |= HotkeyModifiers.Alt;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_SHIFT) < 0) mods |= HotkeyModifiers.Shift;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_LWIN) < 0 || Win32Interop.GetKeyState(Win32Interop.VK_RWIN) < 0)
-        {
-            mods |= HotkeyModifiers.Win;
-        }
+        var mods = ReadLiveWin32Modifiers();
 
         _config.FlyoutHotkey.Modifiers = mods;
         _config.FlyoutHotkey.VirtualKey = vk;
@@ -1386,14 +1315,7 @@ public partial class FlyoutWindow : Window
             return;
         }
 
-        var mods = HotkeyModifiers.None;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_CONTROL) < 0) mods |= HotkeyModifiers.Control;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_MENU) < 0) mods |= HotkeyModifiers.Alt;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_SHIFT) < 0) mods |= HotkeyModifiers.Shift;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_LWIN) < 0 || Win32Interop.GetKeyState(Win32Interop.VK_RWIN) < 0)
-        {
-            mods |= HotkeyModifiers.Win;
-        }
+        var mods = ReadLiveWin32Modifiers();
 
         _config.RedetectHudHotkey.Modifiers = mods;
         _config.RedetectHudHotkey.VirtualKey = vk;
@@ -1448,13 +1370,7 @@ public partial class FlyoutWindow : Window
 
     private void OnRedetectHotkeyCaptureClick(object sender, RoutedEventArgs e)
     {
-        StopCombatKeybindCapture();
-        if (_capturingHotkey)
-        {
-            StopHotkeyCapture();
-            var (ok, err) = _applyHotkeyAction(_config.FlyoutHotkey);
-            SetHotkeyStatus(ok, err);
-        }
+        ClearOtherCaptures();
 
         _suspendRedetectHotkeyAction();
         _capturingRedetectHotkey = true;
@@ -1543,10 +1459,13 @@ public partial class FlyoutWindow : Window
     private static HotkeyModifiers ReadLiveWin32Modifiers()
     {
         var mods = HotkeyModifiers.None;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_CONTROL) < 0) mods |= HotkeyModifiers.Control;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_MENU) < 0) mods |= HotkeyModifiers.Alt;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_SHIFT) < 0) mods |= HotkeyModifiers.Shift;
-        if (Win32Interop.GetKeyState(Win32Interop.VK_LWIN) < 0 || Win32Interop.GetKeyState(Win32Interop.VK_RWIN) < 0)
+        var wpfMods = Keyboard.Modifiers;
+        if (wpfMods.HasFlag(ModifierKeys.Control) || Win32Interop.GetKeyState(Win32Interop.VK_CONTROL) < 0) mods |= HotkeyModifiers.Control;
+        if (wpfMods.HasFlag(ModifierKeys.Alt) || Win32Interop.GetKeyState(Win32Interop.VK_MENU) < 0) mods |= HotkeyModifiers.Alt;
+        if (wpfMods.HasFlag(ModifierKeys.Shift) || Win32Interop.GetKeyState(Win32Interop.VK_SHIFT) < 0) mods |= HotkeyModifiers.Shift;
+        if (wpfMods.HasFlag(ModifierKeys.Windows) ||
+            Win32Interop.GetKeyState(Win32Interop.VK_LWIN) < 0 ||
+            Win32Interop.GetKeyState(Win32Interop.VK_RWIN) < 0)
         {
             mods |= HotkeyModifiers.Win;
         }
@@ -2754,21 +2673,7 @@ public partial class FlyoutWindow : Window
             return;
         }
 
-        if (_capturingHotkey)
-        {
-            StopHotkeyCapture();
-            var (ok, err) = _applyHotkeyAction(_config.FlyoutHotkey);
-            SetHotkeyStatus(ok, err);
-        }
-
-        if (_capturingRedetectHotkey)
-        {
-            StopRedetectHotkeyCapture();
-            var (ok, err) = _applyRedetectHotkeyAction(_config.RedetectHudHotkey);
-            SetRedetectHotkeyStatus(ok, err);
-        }
-
-        RefreshCombatKeybindButtons();
+        ClearOtherCaptures();
         _capturingCombatBindTag = tag;
         btn.Content = "Press key...";
         FocusForKeyCapture();
@@ -2876,13 +2781,7 @@ public partial class FlyoutWindow : Window
 
     private void OnHotkeyCaptureClick(object sender, RoutedEventArgs e)
     {
-        StopCombatKeybindCapture();
-        if (_capturingRedetectHotkey)
-        {
-            StopRedetectHotkeyCapture();
-            var (ok, err) = _applyRedetectHotkeyAction(_config.RedetectHudHotkey);
-            SetRedetectHotkeyStatus(ok, err);
-        }
+        ClearOtherCaptures();
 
         _suspendHotkeyAction();
         _capturingHotkey = true;

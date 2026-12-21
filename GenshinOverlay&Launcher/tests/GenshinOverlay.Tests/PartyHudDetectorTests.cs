@@ -63,6 +63,7 @@ public class PartyHudDetectorTests
         var blank = CreateBlankFrame(client, roi);
         var hiddenCheck = PartyHudDetector.VerifyCalibrationVisible(blank, cached);
         Assert.False(hiddenCheck.IsVisible);
+        Assert.True(hiddenCheck.SuggestRedetect);
     }
 
     [Fact]
@@ -125,17 +126,34 @@ public class PartyHudDetectorTests
                 new ScreenRect(100, 50, 1920, 1080), 1.0,
                 new Dictionary<PartySlotIndex, ScreenRect>
                 {
-                    [PartySlotIndex.Slot1] = new(100 + 1850, 50 + 330, 30, 26)
+                    [PartySlotIndex.Slot1] = new(100 + 1850, 50 + 330, 30, 26),
+                    [PartySlotIndex.Slot2] = new(100 + 1850, 50 + 412, 30, 26),
+                    [PartySlotIndex.Slot3] = new(100 + 1850, 50 + 494, 30, 26),
+                    [PartySlotIndex.Slot4] = new(100 + 1850, 50 + 576, 30, 26)
                 },
                 HudDetectionResult.EmptyRects, 3, false);
 
             cache.Set(r1);
+
+            // Partial-party detections must NOT overwrite a valid 4-slot cached fit.
+            var partial = new HudDetectionResult(
+                true, true, null,
+                new ScreenRect(100, 50, 1920, 1080), 1.0,
+                new Dictionary<PartySlotIndex, ScreenRect>
+                {
+                    [PartySlotIndex.Slot1] = new(100 + 1850, 50 + 400, 30, 26)
+                },
+                HudDetectionResult.EmptyRects, 1, false);
+            cache.Set(partial);
+
             store.Save(config);
 
             var loaded = store.Load();
             var loadedCache = new HudGeometryCache(loaded);
 
             Assert.True(loadedCache.TryGet(HudCacheKey.FromDpi(1920, 1080, 1.0), out var entry));
+            Assert.False(entry!.IsPartialPartyWarning);
+            Assert.Equal(4, entry.GetClientRelativeSlots().Count);
             Assert.False(loadedCache.TryGet(HudCacheKey.FromDpi(1920, 1080, 1.25), out _));
             Assert.False(loadedCache.TryGet(HudCacheKey.FromDpi(2560, 1600, 1.0), out _));
 

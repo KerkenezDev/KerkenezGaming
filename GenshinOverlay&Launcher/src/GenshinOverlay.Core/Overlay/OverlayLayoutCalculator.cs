@@ -19,8 +19,7 @@ public static class OverlayLayoutCalculator
         double dpiScaleX,
         double dpiScaleY,
         IReadOnlyList<ActiveMacroMarkerInput>? activeMacroMarkers = null,
-        int macroIndicatorSizeDip = 14,
-        DialogueDiagnosticOverlayState? dialogueDiagnostic = null)
+        int macroIndicatorSizeDip = 14)
     {
         ArgumentNullException.ThrowIfNull(hud);
         ArgumentNullException.ThrowIfNull(combat);
@@ -170,8 +169,7 @@ public static class OverlayLayoutCalculator
             }
         }
 
-        var hasDialogueDiag = dialogueDiagnostic?.IsVisible == true;
-        if (slots.Count == 0 && macroMarkers.Count == 0 && !hasDialogueDiag)
+        if (slots.Count == 0 && macroMarkers.Count == 0)
         {
             return OverlayFramePlan.Hidden;
         }
@@ -181,8 +179,7 @@ public static class OverlayLayoutCalculator
             WindowDipRect: windowDip,
             Opacity: slots.Count > 0 ? Math.Clamp(settings.Opacity, 0.20, 1.00) : 1.0,
             Slots: slots,
-            MacroMarkers: macroMarkers,
-            DialogueDiagnostic: hasDialogueDiag ? dialogueDiagnostic : null);
+            MacroMarkers: macroMarkers);
     }
 
     private static List<MacroCornerMarkerRenderState> BuildMacroCornerMarkers(

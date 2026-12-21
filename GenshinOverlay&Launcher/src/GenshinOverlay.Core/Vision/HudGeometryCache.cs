@@ -18,13 +18,27 @@ public sealed class HudGeometryCache
     public bool TryGet(HudCacheKey key, out CachedHudCalibration? calibration)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return _config.HudCalibrationCache.TryGetValue(key.ToStorageKey(), out calibration) && calibration is not null;
+        if (_config.HudCalibrationCache.TryGetValue(key.ToStorageKey(), out var found) &&
+            found is not null &&
+            !found.IsPartialPartyWarning &&
+            found.GetClientRelativeSlots().Count == 4)
+        {
+            calibration = found;
+            return true;
+        }
+
+        calibration = null;
+        return false;
     }
 
     public void Set(HudDetectionResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        if (!result.IsHudVisible || result.ClientRect.IsEmpty || result.SlotBoxes.Count == 0)
+        // Never poison the persistent cache with partial-party (1-2 box) or transitional detections.
+        if (!result.IsHudVisible ||
+            result.IsPartialPartyWarning ||
+            result.ClientRect.IsEmpty ||
+            result.SlotBoxes.Count != 4)
         {
             return;
         }

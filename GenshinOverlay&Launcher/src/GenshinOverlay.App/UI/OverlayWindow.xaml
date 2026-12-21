@@ -18,39 +18,5 @@
         <Canvas x:Name="MacroMarkersCanvas"
                 IsHitTestVisible="False"
                 ClipToBounds="True" />
-        <Border x:Name="DialogueDiagnosticPill"
-                HorizontalAlignment="Center"
-                VerticalAlignment="Top"
-                Margin="0,12,0,0"
-                Padding="11,6"
-                CornerRadius="12"
-                Background="#DC12141E"
-                BorderThickness="1.2"
-                BorderBrush="#40FFFFFF"
-                IsHitTestVisible="False"
-                Visibility="Collapsed">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Ellipse x:Name="DialogueDiagDot"
-                         Width="9"
-                         Height="9"
-                         Fill="#94A3B8"
-                         Margin="0,0,7,0"
-                         VerticalAlignment="Center" />
-                <TextBlock x:Name="DialogueDiagStateText"
-                           Text="IDLE"
-                           Foreground="#94A3B8"
-                           FontFamily="Segoe UI"
-                           FontSize="12"
-                           FontWeight="Bold"
-                           Margin="0,0,10,0"
-                           VerticalAlignment="Center" />
-                <TextBlock x:Name="DialogueDiagMetricsText"
-                           Text=""
-                           Foreground="#E2E8F0"
-                           FontFamily="Consolas"
-                           FontSize="11"
-                           VerticalAlignment="Center" />
-            </StackPanel>
-        </Border>
     </Grid>
 </Window>

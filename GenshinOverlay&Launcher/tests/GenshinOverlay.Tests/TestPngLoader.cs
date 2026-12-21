@@ -13,10 +13,7 @@ internal static class TestPngLoader
 {
     private static readonly byte[] Signature = [137, 80, 78, 71, 13, 10, 26, 10];
 
-    public static BgraFrame LoadRoiAsBgraFrame(string path, ScreenRect? roiOverride = null) =>
-        LoadRoiAsBgraFrame(path, roiOverride.HasValue ? _ => roiOverride.Value : PartyHudDetector.ComputeSearchRoi);
-
-    public static BgraFrame LoadRoiAsBgraFrame(string path, Func<ScreenRect, ScreenRect> roiSelector)
+    public static BgraFrame LoadRoiAsBgraFrame(string path, ScreenRect? roiOverride = null)
     {
         var bytes = File.ReadAllBytes(path);
         if (bytes.Length < 8 || !bytes.AsSpan(0, 8).SequenceEqual(Signature))
@@ -74,7 +71,7 @@ internal static class TestPngLoader
         }
 
         var clientRect = new ScreenRect(0, 0, width, height);
-        var roi = roiSelector(clientRect);
+        var roi = roiOverride ?? PartyHudDetector.ComputeSearchRoi(clientRect);
         var bgraStride = roi.Width * 4;
         var bgra = new byte[bgraStride * roi.Height];
 

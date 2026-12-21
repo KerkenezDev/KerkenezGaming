@@ -116,17 +116,19 @@ public static class PartyHudDetector
 
         if (calibration.IsPartialPartyWarning)
         {
-            return (visibleCount >= 1, visibleCount, false);
+            // Always suggest re-detect for legacy/partial calibrations so full 4-slot parties recover immediately.
+            return (visibleCount >= 1, visibleCount, true);
         }
 
         // Normal 4-slot party has 3 bright white boxes (active slot is dimmed).
-        // Require >= 2 valid white boxes to stay visible; if dropped to 1, suggest re-detect for co-op transition.
+        // Require >= 2 valid white boxes to stay visible; if dropped below 2, suggest re-detect
+        // so shifted layouts (co-op, trial character, resize) self-heal instead of locking out.
         if (visibleCount >= 2)
         {
             return (true, visibleCount, false);
         }
 
-        return (false, visibleCount, visibleCount == 1);
+        return (false, visibleCount, true);
     }
 
     public static IReadOnlyDictionary<PartySlotIndex, ScreenRect> ComputeRightStripRects(

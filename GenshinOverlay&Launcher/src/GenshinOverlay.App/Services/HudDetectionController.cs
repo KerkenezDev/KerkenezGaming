@@ -8,12 +8,14 @@ namespace GenshinOverlay.App.Services;
 internal sealed class HudDetectionController : IDisposable
 {
     private const int AutoHideMissThreshold = 2;
+    private const int HiddenRedetectStride = 3;
 
     private readonly HudGeometryCache _cache;
     private readonly DispatcherTimer _timer;
     private GameProcessSnapshot _gameSnapshot = GameProcessSnapshot.NotRunning;
     private HudDetectionResult _current = HudDetectionResult.Hidden(default, 1.0);
     private int _consecutiveMisses;
+    private int _hiddenZeroMatchTicks;
     private bool _disposed;
 
     public HudDetectionResult Current => _current;
@@ -40,6 +42,7 @@ internal sealed class HudDetectionController : IDisposable
         {
             _timer.Stop();
             _consecutiveMisses = 0;
+            _hiddenZeroMatchTicks = 0;
             PublishResult(HudDetectionResult.Hidden(snapshot.ClientRect, Win32ScreenCaptureService.GetWindowDpiScale(snapshot.MainWindowHandle)));
             return;
         }
@@ -64,6 +67,7 @@ internal sealed class HudDetectionController : IDisposable
         CalibrationSaved?.Invoke();
 
         _consecutiveMisses = 0;
+        _hiddenZeroMatchTicks = 0;
         ScanTick(forceFullDetect: true);
         return _current;
     }
@@ -98,18 +102,30 @@ internal sealed class HudDetectionController : IDisposable
             if (isVisible)
             {
                 _consecutiveMisses = 0;
+                _hiddenZeroMatchTicks = 0;
                 PublishResult(HudGeometryCache.ToResult(cached, clientRect, dpi, visibleCount));
                 return;
             }
 
-            if (suggestRedetect)
+            // Re-detect immediately when 1 cached box matches (e.g. co-op transition), or periodically
+            // when 0 boxes match so shifted/stale cached placements self-heal without manual cache resets.
+            var shouldTryRedetect = suggestRedetect &&
+                                    (visibleCount >= 1 || (_hiddenZeroMatchTicks % HiddenRedetectStride) == 0);
+            _hiddenZeroMatchTicks++;
+
+            if (shouldTryRedetect)
             {
                 var redetected = PartyHudDetector.Detect(frame, dpi);
                 if (redetected.IsHudVisible)
                 {
                     _consecutiveMisses = 0;
-                    _cache.Set(redetected);
-                    CalibrationSaved?.Invoke();
+                    _hiddenZeroMatchTicks = 0;
+                    if (!redetected.IsPartialPartyWarning && redetected.SlotBoxes.Count == 4)
+                    {
+                        _cache.Set(redetected);
+                        CalibrationSaved?.Invoke();
+                    }
+
                     PublishResult(redetected);
                     return;
                 }
@@ -123,8 +139,13 @@ internal sealed class HudDetectionController : IDisposable
         if (detected.IsHudVisible)
         {
             _consecutiveMisses = 0;
-            _cache.Set(detected);
-            CalibrationSaved?.Invoke();
+            _hiddenZeroMatchTicks = 0;
+            if (!detected.IsPartialPartyWarning && detected.SlotBoxes.Count == 4)
+            {
+                _cache.Set(detected);
+                CalibrationSaved?.Invoke();
+            }
+
             PublishResult(detected);
             return;
         }
@@ -149,13 +170,33 @@ internal sealed class HudDetectionController : IDisposable
                       || _current.FromCache != next.FromCache
                       || _current.DetectedWhiteBoxCount != next.DetectedWhiteBoxCount
                       || _current.ClientRect != next.ClientRect
-                      || _current.SlotBoxes.Count != next.SlotBoxes.Count;
+                      || !AreSlotBoxesEqual(_current.SlotBoxes, next.SlotBoxes);
 
         _current = next;
         if (changed)
         {
             HudStateChanged?.Invoke(next);
         }
+    }
+
+    private static bool AreSlotBoxesEqual(
+        IReadOnlyDictionary<GenshinOverlay.Core.Models.PartySlotIndex, GenshinOverlay.Core.Models.ScreenRect> a,
+        IReadOnlyDictionary<GenshinOverlay.Core.Models.PartySlotIndex, GenshinOverlay.Core.Models.ScreenRect> b)
+    {
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
+
+        foreach (var (slot, rectA) in a)
+        {
+            if (!b.TryGetValue(slot, out var rectB) || rectA != rectB)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public void Dispose()

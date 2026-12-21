@@ -70,6 +70,19 @@ internal sealed class CombatSessionController : IDisposable
         }
     }
 
+    public void SyncDetectedActiveSlot(PartySlotIndex? detectedSlot)
+    {
+        if (detectedSlot is null)
+        {
+            return;
+        }
+
+        lock (_sync)
+        {
+            _engine.SyncDetectedActiveSlot(detectedSlot);
+        }
+    }
+
     public CombatEngineSnapshot GetCurrentSnapshot()
     {
         var now = _clock.Elapsed;

@@ -101,6 +101,18 @@ public sealed class CombatTimerEngine
         _slots[slot].OnSwapIn();
     }
 
+    /// <summary>
+    /// Seeds ActiveSlot from HUD detection when no slot key (1-4) has been pressed yet,
+    /// so E/Q presses immediately track cooldowns right after launching or switching teams.
+    /// </summary>
+    public void SyncDetectedActiveSlot(PartySlotIndex? detectedSlot)
+    {
+        if (ActiveSlot is null && detectedSlot is PartySlotIndex slot)
+        {
+            ActiveSlot = slot;
+        }
+    }
+
     public void OnKeyDown(int virtualKey, bool altHeld, TimeSpan now)
     {
         AdvanceClock(now);

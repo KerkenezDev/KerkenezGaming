@@ -16,7 +16,6 @@ internal sealed class OverlayRenderController : IDisposable
     private readonly AppConfig _config;
     private readonly Func<CombatEngineSnapshot> _getCombatSnapshot;
     private readonly Func<IReadOnlyCollection<string>> _getRunningMacroIds;
-    private readonly Func<DialogueDiagnosticOverlayState?>? _getDialogueDiagnosticState;
     private readonly OverlayWindow _window;
     private readonly DispatcherTimer _renderTimer;
     private readonly Stopwatch _previewWatch = new();
@@ -34,13 +33,11 @@ internal sealed class OverlayRenderController : IDisposable
         AppConfig config,
         Func<CombatEngineSnapshot> getCombatSnapshot,
         Func<IReadOnlyCollection<string>> getRunningMacroIds,
-        Dispatcher dispatcher,
-        Func<DialogueDiagnosticOverlayState?>? getDialogueDiagnosticState = null)
+        Dispatcher dispatcher)
     {
         _config = config;
         _getCombatSnapshot = getCombatSnapshot;
         _getRunningMacroIds = getRunningMacroIds;
-        _getDialogueDiagnosticState = getDialogueDiagnosticState;
         _window = new OverlayWindow();
 
         _renderTimer = new DispatcherTimer(DispatcherPriority.Render, dispatcher)
@@ -59,11 +56,6 @@ internal sealed class OverlayRenderController : IDisposable
     }
 
     public void UpdateRunningMacros()
-    {
-        UpdateTimerState();
-    }
-
-    public void UpdateDialogueDiagnostic()
     {
         UpdateTimerState();
     }
@@ -135,7 +127,6 @@ internal sealed class OverlayRenderController : IDisposable
 
         var hasCombatOverlay = _config.Overlay.Enabled && _gameFocused && _hudResult.IsHudVisible;
         var hasActiveMacroMarkers = _gameFocused && !GetEffectiveClientRect().IsEmpty && ResolveActiveMacroMarkers().Count > 0;
-        var hasDialogueDiag = _gameFocused && !GetEffectiveClientRect().IsEmpty && _getDialogueDiagnosticState?.Invoke()?.IsVisible == true;
 
         if (_isPreviewActive || hasCombatOverlay)
         {
@@ -146,9 +137,9 @@ internal sealed class OverlayRenderController : IDisposable
 
             RenderTick();
         }
-        else if (hasActiveMacroMarkers || hasDialogueDiag)
+        else if (hasActiveMacroMarkers)
         {
-            // Corner markers & diagnostic pill are pushed directly on change / 20 Hz diag tick.
+            // Corner markers are static while running, so render immediately with zero timer polling.
             _renderTimer.Stop();
             RenderTick();
         }
@@ -206,9 +197,8 @@ internal sealed class OverlayRenderController : IDisposable
         }
 
         var activeMarkers = ResolveActiveMacroMarkers();
-        var diagState = _getDialogueDiagnosticState?.Invoke();
         var shouldRenderCombat = _config.Overlay.Enabled && effectiveHud.IsHudVisible;
-        if (!shouldRenderCombat && activeMarkers.Count == 0 && diagState?.IsVisible != true)
+        if (!shouldRenderCombat && activeMarkers.Count == 0)
         {
             _window.HideOverlay();
             return;
@@ -223,8 +213,7 @@ internal sealed class OverlayRenderController : IDisposable
             dpiX,
             dpiY,
             activeMarkers,
-            _config.Macros.IndicatorSizeDip,
-            diagState);
+            _config.Macros.IndicatorSizeDip);
         _window.ApplyFrame(plan, _config.Overlay);
     }
 

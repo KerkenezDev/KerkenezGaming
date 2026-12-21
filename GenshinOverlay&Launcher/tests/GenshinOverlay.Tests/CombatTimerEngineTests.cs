@@ -425,5 +425,27 @@ public class CombatTimerEngineTests
         Assert.False(s.IsBurstDurationActive);
     }
 
+    [Fact]
+    public void SyncDetectedActiveSlot_SeedsWhenNull_AndAllowsImmediateSkillTracking()
+    {
+        var char2 = new CharacterProfile { Name = "Ineffa", TapSkillCooldownSeconds = 16.0 };
+        var engine = CreateDefaultEngine(slot2: char2);
+
+        Assert.Null(engine.ActiveSlot);
+        engine.SyncDetectedActiveSlot(PartySlotIndex.Slot2);
+        Assert.Equal(PartySlotIndex.Slot2, engine.ActiveSlot);
+
+        // Subsequent detections must not override an already-known active slot.
+        engine.SyncDetectedActiveSlot(PartySlotIndex.Slot4);
+        Assert.Equal(PartySlotIndex.Slot2, engine.ActiveSlot);
+
+        // E press immediately triggers Slot2 cooldown & white box without needing a 1-4 press first.
+        engine.OnKeyDown(VkE, altHeld: false, S(0));
+        var s2 = engine.GetSnapshot(S(2)).Slots[PartySlotIndex.Slot2];
+        Assert.False(s2.IsSkillReady);
+        Assert.True(s2.WhiteBox.IsTicking);
+        Assert.Equal(14.0, s2.WhiteBox.RemainingSeconds, 3);
+    }
+
     private static int VkAltTest(int vk) => vk;
 }
