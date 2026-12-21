@@ -1,0 +1,9 @@
+{
+  "id": "genshin-overlay",
+  "name": "Genshin Overlay & Launcher",
+  "runner": "windows-latest",
+  "build": "build.ps1",
+  "toolchains": {
+    "dotnet": "10.0.x"
+  }
+}

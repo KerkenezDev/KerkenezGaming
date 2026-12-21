@@ -1,0 +1,507 @@
+name: CI & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+      - '*-v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional release tag (e.g. v1.0.0 for all projects, or <id>-v1.0.0 for one project). Leave empty for CI build.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    name: Discover Sub-Projects
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.scan.outputs.matrix }}
+      has_projects: ${{ steps.scan.outputs.has_projects }}
+      mode: ${{ steps.scan.outputs.mode }}
+      is_release: ${{ steps.scan.outputs.is_release }}
+      tag: ${{ steps.scan.outputs.tag }}
+      release_tag: ${{ steps.scan.outputs.release_tag }}
+      version: ${{ steps.scan.outputs.version }}
+      is_prerelease: ${{ steps.scan.outputs.is_prerelease }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Scan manifests and resolve build matrix
+        id: scan
+        shell: bash
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+
+          KNOWN_TOOLCHAINS = ("dotnet", "node", "python", "go", "rust", "java")
+          ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+          MONO_TAG_RE = re.compile(r"^v(.+)$")
+          SCOPED_TAG_RE = re.compile(r"^([a-z0-9][a-z0-9-]*)-v(.+)$")
+
+          event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+          ref_type = os.environ.get("GITHUB_REF_TYPE", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          sha = os.environ.get("GITHUB_SHA", "")[:7] or "local"
+          input_tag = os.environ.get("INPUT_RELEASE_TAG", "").strip()
+
+          # Determine mode, release tag, version, and optional target project ID.
+          release_tag = ""
+          if event_name == "push" and ref_type == "tag":
+              release_tag = ref_name
+          elif event_name == "workflow_dispatch" and input_tag:
+              release_tag = input_tag
+
+          is_release = bool(release_tag)
+          mode = "release" if is_release else "ci"
+          target_project_id = None
+
+          if is_release:
+              tag = release_tag
+              m_mono = MONO_TAG_RE.match(release_tag)
+              m_scoped = SCOPED_TAG_RE.match(release_tag)
+              if m_mono:
+                  version = m_mono.group(1)
+              elif m_scoped:
+                  target_project_id = m_scoped.group(1)
+                  version = m_scoped.group(2)
+              else:
+                  print(
+                      f"::error::Invalid release tag '{release_tag}'. Expected 'v<semver>' or '<project-id>-v<semver>'.",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+              ver_lower = version.lower()
+              is_prerelease = any(tok in ver_lower for tok in ("-", "alpha", "beta", "rc"))
+          else:
+              tag = ref_name or "main"
+              version = f"0.0.0-ci.{sha}"
+              is_prerelease = False
+
+          # Discover immediate subdirectories containing kerkenez.project.json.
+          repo_root = Path(".").resolve()
+          entries = []
+          seen_ids = {}
+          all_known_ids = []
+
+          for child in sorted(repo_root.iterdir(), key=lambda p: p.name.lower()):
+              if not child.is_dir() or child.name.startswith("."):
+                  continue
+              manifest_path = child / "kerkenez.project.json"
+              if not manifest_path.is_file():
+                  continue
+
+              try:
+                  manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              except Exception as exc:
+                  print(f"::error::Failed to parse {manifest_path}: {exc}", file=sys.stderr)
+                  sys.exit(1)
+
+              if not isinstance(manifest, dict):
+                  print(f"::error::{manifest_path} must contain a JSON object.", file=sys.stderr)
+                  sys.exit(1)
+
+              if manifest.get("enabled", True) is False:
+                  print(f"Skipping disabled project: {child.name}")
+                  continue
+
+              project_id = manifest.get("id")
+              if not isinstance(project_id, str) or not ID_RE.match(project_id):
+                  print(
+                      f"::error::{manifest_path}: 'id' must match ^[a-z0-9][a-z0-9-]*$ (got {project_id!r}).",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+
+              if project_id in seen_ids:
+                  print(
+                      f"::error::Duplicate project id '{project_id}' in '{seen_ids[project_id]}' and '{child.name}'.",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+              seen_ids[project_id] = child.name
+              all_known_ids.append(project_id)
+
+              name = manifest.get("name") or child.name
+              if not isinstance(name, str) or not name.strip():
+                  print(f"::error::{manifest_path}: 'name' must be a non-empty string.", file=sys.stderr)
+                  sys.exit(1)
+
+              raw_runner = manifest.get("runner", "windows-latest")
+              if isinstance(raw_runner, str) and raw_runner.strip():
+                  runners = [raw_runner.strip()]
+              elif (
+                  isinstance(raw_runner, list)
+                  and len(raw_runner) > 0
+                  and all(isinstance(r, str) and r.strip() for r in raw_runner)
+              ):
+                  runners = [r.strip() for r in raw_runner]
+              else:
+                  print(
+                      f"::error::{manifest_path}: 'runner' must be a non-empty string or array of strings.",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+
+              raw_toolchains = manifest.get("toolchains", {})
+              if raw_toolchains is None:
+                  raw_toolchains = {}
+              if not isinstance(raw_toolchains, dict):
+                  print(f"::error::{manifest_path}: 'toolchains' must be a JSON object.", file=sys.stderr)
+                  sys.exit(1)
+
+              toolchains = {k: "" for k in KNOWN_TOOLCHAINS}
+              for k, v in raw_toolchains.items():
+                  if k not in toolchains:
+                      print(
+                          f"::error::{manifest_path}: unsupported toolchain key '{k}'. Supported keys: {', '.join(KNOWN_TOOLCHAINS)}.",
+                          file=sys.stderr,
+                      )
+                      sys.exit(1)
+                  if v is None:
+                      continue
+                  if not isinstance(v, str):
+                      print(f"::error::{manifest_path}: toolchain '{k}' version must be a string.", file=sys.stderr)
+                      sys.exit(1)
+                  toolchains[k] = v.strip()
+
+              raw_build = manifest.get("build")
+              for runner in runners:
+                  is_windows = runner.lower().startswith("windows")
+                  platform_default = "build.ps1" if is_windows else "build.sh"
+                  if raw_build is None:
+                      build_script = platform_default
+                  elif isinstance(raw_build, str) and raw_build.strip():
+                      build_script = raw_build.strip()
+                  elif isinstance(raw_build, dict):
+                      key = "windows" if is_windows else "unix"
+                      build_script = raw_build.get(key) or raw_build.get("default") or platform_default
+                      if not isinstance(build_script, str) or not build_script.strip():
+                          print(
+                              f"::error::{manifest_path}: invalid 'build' entry for platform '{key}'.",
+                              file=sys.stderr,
+                          )
+                          sys.exit(1)
+                      build_script = build_script.strip()
+                  else:
+                      print(
+                          f"::error::{manifest_path}: 'build' must be a string or an object with 'windows'/'unix' keys.",
+                          file=sys.stderr,
+                      )
+                      sys.exit(1)
+
+                  script_path = (child / build_script).resolve()
+                  try:
+                      script_path.relative_to(child.resolve())
+                  except ValueError:
+                      print(
+                          f"::error::{manifest_path}: build script '{build_script}' escapes project directory.",
+                          file=sys.stderr,
+                      )
+                      sys.exit(1)
+
+                  if not script_path.is_file():
+                      print(
+                          f"::error::{manifest_path}: build script '{child.name}/{build_script}' not found.",
+                          file=sys.stderr,
+                      )
+                      sys.exit(1)
+
+                  artifact_name = f"dist-{project_id}" if len(runners) == 1 else f"dist-{project_id}-{runner}"
+                  entries.append(
+                      {
+                          "id": project_id,
+                          "name": name.strip(),
+                          "dir": child.name,
+                          "runner": runner,
+                          "is_windows": is_windows,
+                          "build": build_script,
+                          "toolchains": toolchains,
+                          "artifact_name": artifact_name,
+                      }
+                  )
+
+          if target_project_id is not None:
+              filtered = [e for e in entries if e["id"] == target_project_id]
+              if not filtered:
+                  known = ", ".join(all_known_ids) if all_known_ids else "(none)"
+                  print(
+                      f"::error::Release tag '{release_tag}' targets unknown or disabled project id '{target_project_id}'. Known ids: {known}",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+              entries = filtered
+
+          matrix_json = json.dumps({"project": entries}, separators=(",", ":"))
+          has_projects = "true" if entries else "false"
+
+          print(f"Mode: {mode} | Tag: {tag} | Version: {version} | Prerelease: {is_prerelease}")
+          print(f"Discovered {len(entries)} build target(s): {[e['artifact_name'] for e in entries]}")
+
+          out_path = os.environ["GITHUB_OUTPUT"]
+          with open(out_path, "a", encoding="utf-8") as fh:
+              fh.write(f"matrix={matrix_json}\n")
+              fh.write(f"has_projects={has_projects}\n")
+              fh.write(f"mode={mode}\n")
+              fh.write(f"is_release={'true' if is_release else 'false'}\n")
+              fh.write(f"tag={tag}\n")
+              fh.write(f"release_tag={release_tag}\n")
+              fh.write(f"version={version}\n")
+              fh.write(f"is_prerelease={'true' if is_prerelease else 'false'}\n")
+          PY
+
+  build:
+    name: Build ${{ matrix.project.name }} (${{ matrix.project.runner }})
+    needs: discover
+    if: needs.discover.outputs.has_projects == 'true'
+    runs-on: ${{ matrix.project.runner }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        if: matrix.project.toolchains.dotnet != ''
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ matrix.project.toolchains.dotnet }}
+
+      - name: Setup Node.js
+        if: matrix.project.toolchains.node != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.project.toolchains.node }}
+
+      - name: Setup Python
+        if: matrix.project.toolchains.python != ''
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.project.toolchains.python }}
+
+      - name: Setup Go
+        if: matrix.project.toolchains.go != ''
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.project.toolchains.go }}
+
+      - name: Setup Rust toolchain
+        if: matrix.project.toolchains.rust != ''
+        shell: bash
+        env:
+          RUST_TOOLCHAIN: ${{ matrix.project.toolchains.rust }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Setup Java (Temurin)
+        if: matrix.project.toolchains.java != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.project.toolchains.java }}
+
+      - name: Run build script (Windows)
+        if: matrix.project.is_windows
+        shell: pwsh
+        env:
+          KERKENEZ_PROJECT_ID: ${{ matrix.project.id }}
+          KERKENEZ_PROJECT_NAME: ${{ matrix.project.name }}
+          KERKENEZ_PROJECT_DIR: ${{ matrix.project.dir }}
+          KERKENEZ_BUILD_SCRIPT: ${{ matrix.project.build }}
+          KERKENEZ_VERSION: ${{ needs.discover.outputs.version }}
+          KERKENEZ_TAG: ${{ needs.discover.outputs.tag }}
+          KERKENEZ_MODE: ${{ needs.discover.outputs.mode }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version Latest
+
+          $repoRoot = (Get-Location).Path
+          $projectDir = Join-Path -Path $repoRoot -ChildPath $env:KERKENEZ_PROJECT_DIR
+          $outDir = Join-Path -Path $repoRoot -ChildPath (Join-Path '_dist' $env:KERKENEZ_PROJECT_ID)
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+          $env:KERKENEZ_OUT_DIR = $outDir
+
+          $scriptPath = Join-Path -Path $projectDir -ChildPath $env:KERKENEZ_BUILD_SCRIPT
+          if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+            throw "Build script not found: $scriptPath"
+          }
+
+          $ext = [System.IO.Path]::GetExtension($scriptPath).ToLowerInvariant()
+          Write-Host "Building '$($env:KERKENEZ_PROJECT_NAME)' ($($env:KERKENEZ_PROJECT_ID)) in mode='$($env:KERKENEZ_MODE)' version='$($env:KERKENEZ_VERSION)'"
+
+          Push-Location -LiteralPath $projectDir
+          try {
+            $global:LASTEXITCODE = 0
+            if ($ext -eq '.ps1') {
+              & $scriptPath -Version $env:KERKENEZ_VERSION -Tag $env:KERKENEZ_TAG -OutDir $outDir -Mode $env:KERKENEZ_MODE
+            } elseif ($ext -eq '.sh') {
+              & bash "./$($env:KERKENEZ_BUILD_SCRIPT)"
+            } else {
+              & $scriptPath
+            }
+            if ($LASTEXITCODE -ne 0) {
+              throw "Build script failed with exit code $LASTEXITCODE."
+            }
+          } finally {
+            Pop-Location
+          }
+
+          $files = @(Get-ChildItem -LiteralPath $outDir -File -Recurse)
+          if ($files.Count -eq 0) {
+            throw "Build script completed but produced no files in '$outDir'."
+          }
+
+          Write-Host "Produced $($files.Count) artifact file(s):"
+          foreach ($file in $files) {
+            $rel = [System.IO.Path]::GetRelativePath($outDir, $file.FullName)
+            Write-Host ("  - {0} ({1:N0} bytes)" -f $rel, $file.Length)
+          }
+
+      - name: Run build script (Unix)
+        if: ${{ !matrix.project.is_windows }}
+        shell: bash
+        env:
+          KERKENEZ_PROJECT_ID: ${{ matrix.project.id }}
+          KERKENEZ_PROJECT_NAME: ${{ matrix.project.name }}
+          KERKENEZ_PROJECT_DIR: ${{ matrix.project.dir }}
+          KERKENEZ_BUILD_SCRIPT: ${{ matrix.project.build }}
+          KERKENEZ_VERSION: ${{ needs.discover.outputs.version }}
+          KERKENEZ_TAG: ${{ needs.discover.outputs.tag }}
+          KERKENEZ_MODE: ${{ needs.discover.outputs.mode }}
+        run: |
+          set -euo pipefail
+
+          repo_root="$(pwd)"
+          project_dir="$repo_root/$KERKENEZ_PROJECT_DIR"
+          out_dir="$repo_root/_dist/$KERKENEZ_PROJECT_ID"
+          mkdir -p "$out_dir"
+          export KERKENEZ_OUT_DIR="$out_dir"
+
+          script_path="$project_dir/$KERKENEZ_BUILD_SCRIPT"
+          if [[ ! -f "$script_path" ]]; then
+            echo "::error::Build script not found: $script_path" >&2
+            exit 1
+          fi
+
+          echo "Building '$KERKENEZ_PROJECT_NAME' ($KERKENEZ_PROJECT_ID) in mode='$KERKENEZ_MODE' version='$KERKENEZ_VERSION'"
+
+          cd "$project_dir"
+          case "$KERKENEZ_BUILD_SCRIPT" in
+            *.ps1)
+              pwsh -NoProfile -NonInteractive -File "./$KERKENEZ_BUILD_SCRIPT" \
+                -Version "$KERKENEZ_VERSION" \
+                -Tag "$KERKENEZ_TAG" \
+                -OutDir "$KERKENEZ_OUT_DIR" \
+                -Mode "$KERKENEZ_MODE"
+              ;;
+            *)
+              chmod +x "./$KERKENEZ_BUILD_SCRIPT"
+              "./$KERKENEZ_BUILD_SCRIPT"
+              ;;
+          esac
+
+          count="$(find "$out_dir" -type f | wc -l | tr -d ' ')"
+          if [[ "$count" -eq 0 ]]; then
+            echo "::error::Build script completed but produced no files in '$out_dir'." >&2
+            exit 1
+          fi
+
+          echo "Produced $count artifact file(s):"
+          find "$out_dir" -type f -exec ls -lh {} +
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.project.artifact_name }}
+          path: _dist/${{ matrix.project.id }}/**
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: [discover, build]
+    if: needs.discover.outputs.is_release == 'true' && needs.discover.outputs.has_projects == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: ./downloaded-artifacts
+          merge-multiple: false
+
+      - name: Flatten release assets and generate SHA256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf ./release-assets
+          mkdir -p ./release-assets
+
+          python3 - <<'PY'
+          import shutil
+          import sys
+          from pathlib import Path
+
+          src_root = Path("./downloaded-artifacts")
+          dst_root = Path("./release-assets")
+          seen = {}
+
+          for artifact_dir in sorted(p for p in src_root.iterdir() if p.is_dir()):
+              for file_path in sorted(p for p in artifact_dir.rglob("*") if p.is_file()):
+                  dest_name = file_path.name
+                  if dest_name in seen:
+                      print(
+                          f"::error::Release asset filename collision: '{dest_name}' produced by both '{seen[dest_name]}' and '{artifact_dir.name}'.",
+                          file=sys.stderr,
+                      )
+                      sys.exit(1)
+                  seen[dest_name] = artifact_dir.name
+                  shutil.copy2(file_path, dst_root / dest_name)
+
+          if not seen:
+              print("::error::No release assets found to publish.", file=sys.stderr)
+              sys.exit(1)
+          print(f"Prepared {len(seen)} release asset(s): {sorted(seen.keys())}")
+          PY
+
+          (
+            cd ./release-assets
+            sha256sum * > ../SHA256SUMS.txt
+          )
+          mv ./SHA256SUMS.txt ./release-assets/SHA256SUMS.txt
+          cat ./release-assets/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.discover.outputs.release_tag }}
+          name: Release ${{ needs.discover.outputs.release_tag }}
+          files: ./release-assets/*
+          draft: false
+          prerelease: ${{ needs.discover.outputs.is_prerelease == 'true' }}
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

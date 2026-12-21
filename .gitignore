@@ -24,8 +24,9 @@ TestResults/
 Thumbs.db
 Desktop.ini
 
-# Local helper scripts
-build.ps1
+# Local helper scripts & CI staging
+_dist/
+*.local.ps1
 
 # Local large reference screenshots
 references/
