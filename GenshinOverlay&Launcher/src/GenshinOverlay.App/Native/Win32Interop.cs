@@ -69,6 +69,8 @@ internal static class Win32Interop
     public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
 
     public static readonly nint HWND_TOPMOST = new(-1);
+    public static readonly nint HWND_BROADCAST = new(0xFFFF);
+    public const uint MSGFLT_ALLOW = 1;
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOACTIVATE = 0x0010;
@@ -199,6 +201,14 @@ internal static class Win32Interop
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern uint RegisterWindowMessageW(string lpString);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool PostMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ChangeWindowMessageFilterEx(nint hWnd, uint message, uint action, nint pChangeFilterStruct);
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern nint CreateIconFromResourceEx(

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using GenshinOverlay.App.Native;
+using GenshinOverlay.Core;
 using GenshinOverlay.Core.Config;
 
 namespace GenshinOverlay.App.Services;
@@ -17,6 +18,7 @@ internal sealed class TrayHostService : IDisposable
     private Win32Interop.NOTIFYICONDATAW _nid;
     private nint _hIcon;
     private uint _taskbarCreatedMessage;
+    private uint _requestExitMessage;
     private bool _hotkeyRegistered;
     private bool _redetectHotkeyRegistered;
     private bool _iconAdded;
@@ -26,6 +28,7 @@ internal sealed class TrayHostService : IDisposable
     public event Action<int, int>? TrayRightClicked;
     public event Action? HotkeyPressed;
     public event Action? RedetectHotkeyPressed;
+    public event Action? ExternalExitRequested;
 
     public void Initialize(string initialTooltip)
     {
@@ -39,6 +42,11 @@ internal sealed class TrayHostService : IDisposable
         _hwndSource = new HwndSource(parameters);
         _hwndSource.AddHook(WndProc);
         _taskbarCreatedMessage = Win32Interop.RegisterWindowMessageW("TaskbarCreated");
+        _requestExitMessage = Win32Interop.RegisterWindowMessageW(AppInfo.RequestExitWindowMessageName);
+        if (_requestExitMessage != 0)
+        {
+            Win32Interop.ChangeWindowMessageFilterEx(_hwndSource.Handle, _requestExitMessage, Win32Interop.MSGFLT_ALLOW, nint.Zero);
+        }
 
         _hIcon = LoadEmbeddedTrayIcon(32);
 
@@ -194,6 +202,14 @@ internal sealed class TrayHostService : IDisposable
             _nid.uFlags = Win32Interop.NIF_MESSAGE | Win32Interop.NIF_ICON | Win32Interop.NIF_TIP;
             _iconAdded = Win32Interop.Shell_NotifyIconW(Win32Interop.NIM_ADD, ref _nid);
             handled = true;
+            return nint.Zero;
+        }
+
+        if (_requestExitMessage != 0 && (uint)msg == _requestExitMessage)
+        {
+            ExternalExitRequested?.Invoke();
+            handled = true;
+            return nint.Zero;
         }
 
         return nint.Zero;

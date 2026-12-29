@@ -6,6 +6,8 @@ public static class StartupElevationHelper
     public const string NoElevateFlag = "--no-elevate";
     public const string SteamLaunchFlag = "--steam-launch";
     public const string WaitElevatedFlag = "--wait-elevated";
+    public const string UninstallFlag = "--uninstall";
+    public const string QuietFlag = "--quiet";
 
     private static readonly string[] SteamEnvKeys =
     [
@@ -48,11 +50,26 @@ public static class StartupElevationHelper
         return false;
     }
 
+    public static bool IsUninstallRequest(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        return HasFlag(args, UninstallFlag) || HasFlag(args, "/uninstall");
+    }
+
+    public static bool IsQuietMode(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        return HasFlag(args, QuietFlag) ||
+               HasFlag(args, "/quiet") ||
+               HasFlag(args, "-q") ||
+               HasFlag(args, "/S");
+    }
+
     public static bool ShouldRequestElevation(bool isAlreadyElevated, IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
 
-        if (isAlreadyElevated)
+        if (isAlreadyElevated || IsUninstallRequest(args))
         {
             return false;
         }

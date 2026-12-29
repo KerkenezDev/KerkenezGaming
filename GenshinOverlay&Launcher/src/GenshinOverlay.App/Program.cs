@@ -3,6 +3,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Principal;
+using System.Windows;
+using GenshinOverlay.App.Services;
+using GenshinOverlay.Core;
 using GenshinOverlay.Core.Launcher;
 
 namespace GenshinOverlay.App;
@@ -12,6 +15,11 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (StartupElevationHelper.IsUninstallRequest(args))
+        {
+            return RunUninstall(args);
+        }
+
         var env = ReadEnvironment();
         var isSteamLaunch = StartupElevationHelper.IsSteamLaunch(env, args);
         var isAdmin = IsCurrentProcessAdministrator();
@@ -25,6 +33,41 @@ internal static class Program
         var app = new App();
         app.InitializeComponent();
         return app.Run();
+    }
+
+    private static int RunUninstall(string[] args)
+    {
+        var quiet = StartupElevationHelper.IsQuietMode(args);
+        try
+        {
+            var integration = new WindowsIntegrationService();
+            integration.Uninstall(stopRunningInstance: true);
+
+            if (!quiet)
+            {
+                MessageBox.Show(
+                    "Windows registration and shortcuts for Kerkenez Gaming have been removed.\n\n" +
+                    $"Your settings in %APPDATA%\\{AppInfo.AppDataFolderName} and the executable file were kept.",
+                    AppInfo.UninstallDisplayName,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            if (!quiet)
+            {
+                MessageBox.Show(
+                    $"Failed to remove Windows registration: {ex.Message}",
+                    AppInfo.UninstallDisplayName,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+
+            return 1;
+        }
     }
 
     private static int LaunchElevatedSelf(string[] args, bool isSteamLaunch)

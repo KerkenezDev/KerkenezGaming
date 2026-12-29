@@ -15,6 +15,12 @@ Prebuilt binaries are published via GitHub Actions on release tags (`v*` or `gen
 - `GenshinOverlayLauncher.zip` — zipped copy of the executable
 - `SHA256SUMS.txt` — SHA-256 checksums for verification
 
+## Windows Integration & Uninstall
+
+- On startup, the app registers and auto-heals `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KerkenezGaming` (for Windows Installed Apps and Kerkenez Installer compatibility), any existing Startup `Run` entry, and any existing Start Menu/Desktop shortcuts pointing to a moved executable.
+- Optional **Add Start Menu Shortcut** (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Kerkenez\Kerkenez Gaming.lnk`) and **Add Desktop Shortcut** buttons are available in **Settings**.
+- Run `GenshinOverlayLauncher.exe --uninstall` (add `--quiet` for silent mode) to stop any running instance and remove Windows registry entries and shortcuts while preserving `%APPDATA%\Kerkenez\GenshinOverlay` and the executable.
+
 ## Local Development
 
 ```powershell

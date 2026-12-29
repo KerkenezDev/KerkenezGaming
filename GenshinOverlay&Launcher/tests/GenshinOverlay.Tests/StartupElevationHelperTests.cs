@@ -41,6 +41,22 @@ public class StartupElevationHelperTests
         Assert.False(StartupElevationHelper.ShouldRequestElevation(isAlreadyElevated: false, [StartupElevationHelper.NoElevateFlag]));
         Assert.False(StartupElevationHelper.ShouldRequestElevation(isAlreadyElevated: false, [StartupElevationHelper.ElevatedRelaunchFlag]));
         Assert.False(StartupElevationHelper.ShouldRequestElevation(isAlreadyElevated: false, ["--ELEVATED-RELAUNCH"]));
+        Assert.False(StartupElevationHelper.ShouldRequestElevation(isAlreadyElevated: false, [StartupElevationHelper.UninstallFlag]));
+        Assert.False(StartupElevationHelper.ShouldRequestElevation(isAlreadyElevated: false, ["/uninstall"]));
+    }
+
+    [Fact]
+    public void IsUninstallRequestAndQuietMode_RecognizeAllSupportedFlags()
+    {
+        Assert.False(StartupElevationHelper.IsUninstallRequest([]));
+        Assert.True(StartupElevationHelper.IsUninstallRequest(["--uninstall"]));
+        Assert.True(StartupElevationHelper.IsUninstallRequest(["/UNINSTALL"]));
+
+        Assert.False(StartupElevationHelper.IsQuietMode([]));
+        Assert.True(StartupElevationHelper.IsQuietMode(["--quiet"]));
+        Assert.True(StartupElevationHelper.IsQuietMode(["/quiet"]));
+        Assert.True(StartupElevationHelper.IsQuietMode(["-q"]));
+        Assert.True(StartupElevationHelper.IsQuietMode(["/S"]));
     }
 
     [Fact]

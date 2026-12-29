@@ -1264,7 +1264,7 @@
                         </Border>
 
                         <!-- Global Hotkey Card -->
-                        <Border Style="{StaticResource KerkenezCardStyle}">
+                        <Border Style="{StaticResource KerkenezCardStyle}" Margin="0,0,0,9">
                             <StackPanel>
                                 <TextBlock Text="Global Flyout Shortcut"
                                            Foreground="{StaticResource TextPrimaryBrush}"
@@ -1305,6 +1305,50 @@
                                            TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
+
+                        <!-- Windows Shortcuts Card -->
+                        <Border Style="{StaticResource KerkenezCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Windows Shortcuts"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="Add shortcuts for the current executable. Existing shortcuts and registry paths auto-heal on launch."
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           FontSize="11"
+                                           Margin="0,3,0,9"
+                                           TextWrapping="Wrap" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="AddStartMenuShortcutButton"
+                                            Grid.Column="0"
+                                            Content="Add Start Menu Shortcut"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="8,6"
+                                            FontSize="11.2"
+                                            Click="OnAddStartMenuShortcutClick" />
+                                    <Button x:Name="AddDesktopShortcutButton"
+                                            Grid.Column="2"
+                                            Content="Add Desktop Shortcut"
+                                            Style="{StaticResource FrostedButtonStyle}"
+                                            Padding="8,6"
+                                            FontSize="11.2"
+                                            Click="OnAddDesktopShortcutClick" />
+                                </Grid>
+
+                                <TextBlock x:Name="ShortcutsStatusText"
+                                           Text="Start Menu: Not added  •  Desktop: Not added"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           FontSize="10.5"
+                                           Margin="0,7,0,0"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
@@ -1323,7 +1367,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="FooterConfigText"
                                Grid.Column="0"
-                               Text="v0.1.0"
+                               Text="v1.0.1"
                                Foreground="{StaticResource TextMutedBrush}"
                                FontSize="10.5"
                                VerticalAlignment="Center"

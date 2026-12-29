@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
@@ -13,9 +14,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\GenshinOverlay.Core\GenshinOverlay.Core.csproj" />
+    <ProjectReference Include="..\..\src\GenshinOverlay.App\GenshinOverlay.App.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="System.IO" />
   </ItemGroup>
 </Project>

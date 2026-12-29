@@ -3,6 +3,7 @@ using GenshinOverlay.App.Services;
 using GenshinOverlay.App.UI;
 using GenshinOverlay.Core.Config;
 using GenshinOverlay.Core.Monitoring;
+using GenshinOverlay.Core.SystemIntegration;
 
 namespace GenshinOverlay.App;
 
@@ -22,6 +23,7 @@ public partial class App : Application
 
     private AppConfigStore? _configStore;
     private AppConfig? _config;
+    private WindowsIntegrationService? _integrationService;
     private TrayHostService? _trayHost;
     private GameProcessMonitor? _gameMonitor;
     private GlobalKeyboardHookService? _keyboardHook;
@@ -54,8 +56,13 @@ public partial class App : Application
         _configStore = new AppConfigStore();
         _config = _configStore.Load();
 
+        _integrationService = new WindowsIntegrationService();
+        _integrationService.RunStartupRegistrationAndAutoHeal(
+            AppVersionHelper.GetDisplayVersion(typeof(App).Assembly));
+
         _trayHost = new TrayHostService();
         _trayHost.Initialize("Kerkenez Genshin — Waiting for game");
+        _trayHost.ExternalExitRequested += () => Dispatcher.Invoke(RequestExit);
 
         _keyboardHook = new GlobalKeyboardHookService();
         _keyboardHook.Start();
@@ -190,6 +197,9 @@ public partial class App : Application
             () => _combatController!.GetCurrentSnapshot(),
             () => _combatController!.IsHookActive,
             () => _combatController!.ResetTimers(),
+            () => _integrationService!.CreateOrUpdateStartMenuShortcut(),
+            () => _integrationService!.CreateOrUpdateDesktopShortcut(),
+            () => _integrationService!.GetShortcutStatus(),
             RequestExit,
             isPopout: isPopout,
             popOutAction: isPopout ? null : OpenOrFocusPopoutWindow,

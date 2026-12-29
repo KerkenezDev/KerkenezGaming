@@ -15,6 +15,7 @@ using GenshinOverlay.Core.Launcher;
 using GenshinOverlay.Core.Layout;
 using GenshinOverlay.Core.Models;
 using GenshinOverlay.Core.Monitoring;
+using GenshinOverlay.Core.SystemIntegration;
 using GenshinOverlay.Core.Vision;
 using Microsoft.Win32;
 
@@ -87,6 +88,9 @@ public partial class FlyoutWindow : Window
     private readonly Func<CombatEngineSnapshot> _getCombatSnapshot;
     private readonly Func<bool> _isHookActive;
     private readonly Action _resetCombatTimers;
+    private readonly Func<(bool Success, string Message)> _addStartMenuShortcutAction;
+    private readonly Func<(bool Success, string Message)> _addDesktopShortcutAction;
+    private readonly Func<(bool StartMenuExists, bool DesktopExists)> _getShortcutStatus;
     private readonly Action _exitAction;
     private readonly bool _isPopout;
     private readonly Action? _popOutAction;
@@ -140,6 +144,9 @@ public partial class FlyoutWindow : Window
         Func<CombatEngineSnapshot> getCombatSnapshot,
         Func<bool> isHookActive,
         Action resetCombatTimers,
+        Func<(bool Success, string Message)> addStartMenuShortcutAction,
+        Func<(bool Success, string Message)> addDesktopShortcutAction,
+        Func<(bool StartMenuExists, bool DesktopExists)> getShortcutStatus,
         Action exitAction,
         bool isPopout = false,
         Action? popOutAction = null,
@@ -168,6 +175,9 @@ public partial class FlyoutWindow : Window
         _getCombatSnapshot = getCombatSnapshot;
         _isHookActive = isHookActive;
         _resetCombatTimers = resetCombatTimers;
+        _addStartMenuShortcutAction = addStartMenuShortcutAction;
+        _addDesktopShortcutAction = addDesktopShortcutAction;
+        _getShortcutStatus = getShortcutStatus;
         _exitAction = exitAction;
         _isPopout = isPopout;
         _popOutAction = popOutAction;
@@ -191,8 +201,9 @@ public partial class FlyoutWindow : Window
         RefreshRosterUi();
         RefreshMacroUi();
         UpdateElevationStatusText();
+        RefreshShortcutStatusUi();
         SelectTab(_config.LastSelectedTab, persist: false);
-        FooterConfigText.Text = $"v0.1.0  •  {_configStore.ConfigFilePath}";
+        FooterConfigText.Text = $"v{AppVersionHelper.GetDisplayVersion(typeof(App).Assembly)}  •  {_configStore.ConfigFilePath}";
 
         SourceInitialized += OnWindowSourceInitialized;
         Closed += OnWindowClosed;
@@ -257,6 +268,7 @@ public partial class FlyoutWindow : Window
             LoadConfigIntoControls();
             RefreshRosterUi();
             RefreshMacroUi();
+            RefreshShortcutStatusUi();
         }
         finally
         {
@@ -549,6 +561,7 @@ public partial class FlyoutWindow : Window
         }
 
         PlayOpenAnimation();
+        RefreshShortcutStatusUi();
         RefreshLiveTimersPanel();
         _liveTimerRefresh.Start();
     }
@@ -2806,6 +2819,42 @@ public partial class FlyoutWindow : Window
         SaveConfig();
         var (ok, err) = _applyHotkeyAction(_config.FlyoutHotkey);
         SetHotkeyStatus(ok, err);
+    }
+
+    // --- Windows Shortcuts ---
+
+    private void RefreshShortcutStatusUi()
+    {
+        var (startMenuExists, desktopExists) = _getShortcutStatus();
+
+        var startLabel = startMenuExists ? "Added (Programs\\Kerkenez)" : "Not added";
+        var desktopLabel = desktopExists ? "Added" : "Not added";
+        ShortcutsStatusText.Text = $"Start Menu: {startLabel}  •  Desktop: {desktopLabel}";
+        ShortcutsStatusText.Foreground = (Brush)FindResource(
+            startMenuExists && desktopExists ? "SuccessBrush" : "TextSecondaryBrush");
+
+        AddStartMenuShortcutButton.ToolTip = startMenuExists
+            ? "Start Menu shortcut exists — click to refresh it for the current executable."
+            : "Create a Start Menu shortcut under Programs\\Kerkenez.";
+        AddDesktopShortcutButton.ToolTip = desktopExists
+            ? "Desktop shortcut exists — click to refresh it for the current executable."
+            : "Create a Desktop shortcut for the current executable.";
+    }
+
+    private void OnAddStartMenuShortcutClick(object sender, RoutedEventArgs e)
+    {
+        var (ok, msg) = _addStartMenuShortcutAction();
+        RefreshShortcutStatusUi();
+        _onAnyConfigSaved?.Invoke();
+        ShowLaunchFeedback(ok, msg);
+    }
+
+    private void OnAddDesktopShortcutClick(object sender, RoutedEventArgs e)
+    {
+        var (ok, msg) = _addDesktopShortcutAction();
+        RefreshShortcutStatusUi();
+        _onAnyConfigSaved?.Invoke();
+        ShowLaunchFeedback(ok, msg);
     }
 
     // --- Formatting & Parsing Helpers ---
