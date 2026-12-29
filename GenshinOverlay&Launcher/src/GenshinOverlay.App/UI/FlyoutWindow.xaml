@@ -1367,7 +1367,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="FooterConfigText"
                                Grid.Column="0"
-                               Text="v1.0.1"
+                               Text="v1.0.2"
                                Foreground="{StaticResource TextMutedBrush}"
                                FontSize="10.5"
                                VerticalAlignment="Center"

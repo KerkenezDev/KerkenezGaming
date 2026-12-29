@@ -28,16 +28,51 @@ public static class SystemIntegrationModels
     public const string UninstallRegistrySubKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + AppInfo.UninstallKeyName;
     public const string RunRegistrySubKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
+    public static readonly IReadOnlyList<string> LegacyUninstallRegistrySubKeys =
+    [
+        @"Software\Microsoft\Windows\CurrentVersion\Uninstall\KerkenezGaming"
+    ];
+
     public static readonly IReadOnlyList<string> RunValueNames =
     [
         AppInfo.UninstallKeyName,
         AppInfo.AppName
     ];
 
+    public static readonly IReadOnlyList<string> LegacyRunValueNames =
+    [
+        "KerkenezGaming"
+    ];
+
     public static readonly IReadOnlyList<string> LegacyShortcutFileNames =
     [
+        "Kerkenez Gaming.lnk",
         "Genshin Overlay Launcher.lnk"
     ];
+
+    public static bool IsOwnedByThisApp(string? value) =>
+        !string.IsNullOrWhiteSpace(value) &&
+        value.Contains(AppInfo.AppName, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsLegacyUninstallKeyOwnedByThisApp(
+        string? displayIcon,
+        string? uninstallString,
+        string? installLocation,
+        string? displayName)
+    {
+        if (IsOwnedByThisApp(displayIcon) || IsOwnedByThisApp(uninstallString) || IsOwnedByThisApp(installLocation))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(displayIcon) && string.IsNullOrWhiteSpace(uninstallString))
+        {
+            return string.Equals(displayName?.Trim(), "Kerkenez Gaming", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(displayName?.Trim(), "Genshin Overlay Launcher", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
+    }
 
     public static UninstallRegistryPayload BuildUninstallPayload(string exePath, string displayVersion, long exeSizeBytes)
     {

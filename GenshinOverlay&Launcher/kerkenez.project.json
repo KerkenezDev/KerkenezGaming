@@ -1,9 +1,20 @@
 {
   "id": "genshin-overlay",
   "name": "Genshin Overlay & Launcher",
+  "description": "Lightweight system-tray launcher, click-through party HUD timer overlay, and optional native macro engine for Genshin Impact.",
+  "status": "Active",
+  "stack": "C#",
+  "operatingSystem": "Windows 10, Windows 11",
   "runner": "windows-latest",
   "build": "build.ps1",
   "toolchains": {
     "dotnet": "10.0.x"
-  }
+  },
+  "executable": "GenshinOverlayLauncher.exe",
+  "uninstallKey": "KerkenezGaming-genshin-overlay",
+  "shortcutName": "Genshin Overlay & Launcher",
+  "requiresElevation": false,
+  "requiresDotNet": "10.0-desktop",
+  "cli": null,
+  "recommendations": []
 }

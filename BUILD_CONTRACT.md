@@ -24,14 +24,65 @@ KerkenezGaming/
 
 ## Manifest Schema: `kerkenez.project.json`
 
+### Build Fields
+
 | Field | Type | Required | Default | Description |
 | :--- | :--- | :---: | :--- | :--- |
-| `id` | string | **Yes** | — | Unique lowercase identifier matching `^[a-z0-9][a-z0-9-]*$`. Used for artifact naming and scoped release tags (`<id>-v<semver>`). |
-| `name` | string | No | Directory name | Human-readable display name shown in GitHub Actions logs and job titles. |
+| `id` | string | **Yes** | — | Unique lowercase identifier matching `^[a-z0-9][a-z0-9-]*$`. Used for artifact naming, scoped release tags (`<id>-v<semver>`), and default `uninstallKey` (`KerkenezGaming-<id>`). |
+| `name` | string | No | Directory name | Human-readable display name shown in GitHub Actions logs, job titles, and generated catalog entries. |
 | `runner` | string \| string[] | No | `"windows-latest"` | GitHub Actions runner label(s), e.g. `"windows-latest"`, `"ubuntu-latest"`, `"macos-latest"`, or `["windows-latest", "ubuntu-latest"]`. |
 | `build` | string \| object | No | `"build.ps1"` (Windows) / `"build.sh"` (Unix) | Relative path to the build script inside the sub-project directory. May be an object `{ "windows": "build.ps1", "unix": "build.sh" }` for multi-runner projects. |
 | `toolchains` | object | No | `{}` | Optional pre-installed toolchains (see table below). Omit or leave empty to install your own toolchain inside the build script. |
-| `enabled` | boolean | No | `true` | Set to `false` to temporarily exclude the project from CI and releases. |
+| `enabled` | boolean | No | `true` | Set to `false` to temporarily exclude the project from CI, releases, and `gaming-catalog.json`. |
+
+### Optional Catalog & Installer Fields
+
+These optional fields feed the root [`gaming-catalog.json`](./gaming-catalog.json) manifest consumed by `KerkenezDev/.github`, `kerkenez.dev` (**Gaming Utilities**), and **Kerkenez Installer**. Every field has a sensible auto-default so minimal manifests continue to work.
+
+| Field | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `slug` | string | `id` | URL-safe slug matching `^[a-z0-9][a-z0-9-]*$`. |
+| `description` | string | `"<name> gaming utility in KerkenezGaming."` | Short summary shown on GitHub profile and `kerkenez.dev`. |
+| `status` | string | `"Active"` | One of `"Active"`, `"Open Beta"`, `"Preview"`, or `"Archived"`. |
+| `stack` | string | Inferred from `toolchains` (e.g. `dotnet` → `"C#"`) | Primary language/stack badge. |
+| `operatingSystem` | string | Inferred from `runner` (`"Windows 10, Windows 11"`) | Supported operating system(s). |
+| `applicationCategory` | string | `"GameApplication"` | Schema.org category for `kerkenez.dev`. |
+| `supported` | boolean | `true` on Windows runners, else `false` | Whether **Kerkenez Installer** supports automated installation. |
+| `executable` | string \| null | `"<id>.exe"` on Windows, else `null` | Primary executable filename. |
+| `asset` | string \| null | `executable` | Primary release asset filename (`.exe` or `.zip`). |
+| `packageType` | `"exe"` \| `"zip"` \| null | Inferred from `asset` extension | Installer package type. |
+| `uninstallKey` | string | `"KerkenezGaming-<id>"` | Unique per-subproject Windows Uninstall registry subkey under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\`. |
+| `defaultDirName` | string | `uninstallKey` | Default install folder name under `%LOCALAPPDATA%\Programs\Kerkenez\`. |
+| `shortcutName` | string | `name` | Display name for Start Menu/Desktop `.lnk` shortcuts. |
+| `processNames` | string[] | `[executable]` (or `[]`) | Running process image name(s) checked/stopped during updates. |
+| `requiresElevation` | boolean | `false` | Whether the app requires Administrator privileges to install/run. |
+| `requiresDotNet` | string \| null | `"10.0-desktop"` for `dotnet`/`C#`, else `null` | Required .NET Desktop Runtime version. |
+| `minWindowsBuild` | integer \| null | `22000` when `operatingSystem === "Windows 11"`, else `null` | Minimum Windows build number. |
+| `cli` | object \| null | `null` | Optional companion CLI `{ "asset", "executable", "label" }`. |
+| `recommendations` | string[] | `[]` | Optional declarative installer recommendations (e.g. `["desk-profile"]`). |
+
+### Per-Subproject Windows Registration Conventions
+
+Because `KerkenezGaming` hosts multiple independent gaming utilities in one monorepo, every Windows sub-project **must** avoid colliding with sibling sub-projects:
+
+- **Uninstall registry key:** Always use a unique per-subproject key:
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KerkenezGaming-<id>` (e.g. `KerkenezGaming-genshin-overlay`).
+- **Start Menu shortcut:** Place shortcuts under `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Kerkenez\<shortcutName>.lnk`.
+- **Clean `--uninstall`:** Support `--uninstall` (and `--quiet`) to remove only that sub-project's registry keys and shortcuts while preserving sibling shortcuts in `Programs\Kerkenez\`.
+
+### Auto-Generated Catalog (`gaming-catalog.json`)
+
+The root [`gaming-catalog.json`](./gaming-catalog.json) manifest is deterministically generated from all enabled `*/kerkenez.project.json` files by [`scripts/generate-gaming-catalog.py`](./scripts/generate-gaming-catalog.py):
+
+```powershell
+# Regenerate gaming-catalog.json locally
+python scripts/generate-gaming-catalog.py
+
+# Verify it is up to date without modifying it
+python scripts/generate-gaming-catalog.py --check
+```
+
+On every push to `main`, `.github/workflows/ci-release.yml` validates generation and automatically commits any changes to `gaming-catalog.json` (`[skip ci]`). If the optional `CATALOG_DISPATCH_TOKEN` repository secret is configured, CI also dispatches a `catalog-updated` `repository_dispatch` event to `KerkenezDev/.github` and `KerkenezDev/KerkenezDev` after catalog changes or releases.
 
 ### Supported `toolchains` Keys
 
@@ -87,12 +138,14 @@ When invoking a `.ps1` script, CI also passes these named parameters:
 
 ## Triggers & Release Tags
 
+> **Recommendation:** For independent per-app releases, prefer scoped tags **`<id>-v<semver>`** (e.g., `genshin-overlay-v1.1.0`) so only the changed sub-project is rebuilt and released, and downstream consumers (`KerkenezDev/.github`, `kerkenez.dev`, and **Kerkenez Installer**) can track each gaming utility's version independently.
+
 | Event | Behavior |
 | :--- | :--- |
-| Push / PR to `main` | **CI mode**: discovers and builds all enabled sub-projects, runs their tests, uploads workflow artifacts (`dist-<id>`), **no** GitHub Release created. |
-| Push tag `v<semver>` (e.g. `v1.0.0`) | **Monorepo release**: builds all enabled sub-projects, generates `SHA256SUMS.txt`, and publishes a GitHub Release with all assets. |
-| Push tag `<id>-v<semver>` (e.g. `genshin-overlay-v1.1.0`) | **Scoped release**: builds only the sub-project matching `<id>` and publishes a GitHub Release with its assets. |
-| Manual `workflow_dispatch` | Leave `release_tag` empty for a CI build, or pass `v1.0.0` / `<id>-v1.0.0` to publish a release. |
+| Push / PR to `main` | **CI mode**: discovers and builds all enabled sub-projects, runs their tests, validates `gaming-catalog.json`, uploads workflow artifacts (`dist-<id>`), and on push to `main` syncs `gaming-catalog.json`. **No** GitHub Release created. |
+| Push tag `<id>-v<semver>` (e.g. `genshin-overlay-v1.1.0`) | **Scoped release (recommended for per-app releases)**: builds only the sub-project matching `<id>` and publishes a GitHub Release with its assets. |
+| Push tag `v<semver>` (e.g. `v1.0.2`) | **Monorepo release**: builds all enabled sub-projects, generates `SHA256SUMS.txt`, and publishes a GitHub Release with all assets. |
+| Manual `workflow_dispatch` | Leave `release_tag` empty for a CI build + catalog sync, or pass `<id>-v1.1.0` / `v1.0.2` to publish a release. |
 
 Any release version containing `-`, `alpha`, `beta`, or `rc` is automatically marked as a GitHub **prerelease**.
 
@@ -107,11 +160,18 @@ Any release version containing `-`, `alpha`, `beta`, or `rc` is automatically ma
 {
   "id": "my-dotnet-tool",
   "name": "My .NET Tool",
+  "description": "Short description shown on GitHub and kerkenez.dev.",
+  "status": "Active",
+  "stack": "C#",
+  "operatingSystem": "Windows 10, Windows 11",
   "runner": "windows-latest",
   "build": "build.ps1",
   "toolchains": {
     "dotnet": "10.0.x"
-  }
+  },
+  "executable": "MyDotnetTool.exe",
+  "uninstallKey": "KerkenezGaming-my-dotnet-tool",
+  "shortcutName": "My .NET Tool"
 }
 ```
 

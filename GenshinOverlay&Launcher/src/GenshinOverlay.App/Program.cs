@@ -46,7 +46,7 @@ internal static class Program
             if (!quiet)
             {
                 MessageBox.Show(
-                    "Windows registration and shortcuts for Kerkenez Gaming have been removed.\n\n" +
+                    $"Windows registration and shortcuts for {AppInfo.UninstallDisplayName} have been removed.\n\n" +
                     $"Your settings in %APPDATA%\\{AppInfo.AppDataFolderName} and the executable file were kept.",
                     AppInfo.UninstallDisplayName,
                     MessageBoxButton.OK,

@@ -28,7 +28,7 @@ public class SystemIntegrationTests
         var payload = SystemIntegrationModels.BuildUninstallPayload(exePath, "v1.0.1+deadbeef", 2049);
 
         var expectedFull = Path.GetFullPath(exePath);
-        Assert.Equal("Kerkenez Gaming", payload.DisplayName);
+        Assert.Equal("Genshin Overlay & Launcher", payload.DisplayName);
         Assert.Equal("1.0.1", payload.DisplayVersion);
         Assert.Equal("KerkenezDev", payload.Publisher);
         Assert.Equal(Path.GetDirectoryName(expectedFull), payload.InstallLocation);
@@ -81,11 +81,35 @@ public class SystemIntegrationTests
     }
 
     [Fact]
-    public void WindowsIntegrationService_RegistersHealsCreatesShortcutsAndUninstallsCleanly()
+    public void LegacyOwnershipHelpers_OnlyMatchGenshinOverlayLauncher()
+    {
+        Assert.True(SystemIntegrationModels.IsOwnedByThisApp("\"C:\\Apps\\GenshinOverlayLauncher.exe\" --no-elevate"));
+        Assert.False(SystemIntegrationModels.IsOwnedByThisApp("\"C:\\Apps\\OtherGameTool.exe\""));
+
+        Assert.True(SystemIntegrationModels.IsLegacyUninstallKeyOwnedByThisApp(
+            displayIcon: @"C:\Apps\GenshinOverlayLauncher.exe,0",
+            uninstallString: null,
+            installLocation: null,
+            displayName: "Kerkenez Gaming"));
+        Assert.True(SystemIntegrationModels.IsLegacyUninstallKeyOwnedByThisApp(
+            displayIcon: null,
+            uninstallString: null,
+            installLocation: null,
+            displayName: "Kerkenez Gaming"));
+        Assert.False(SystemIntegrationModels.IsLegacyUninstallKeyOwnedByThisApp(
+            displayIcon: @"C:\Apps\OtherGamingTool.exe,0",
+            uninstallString: "\"C:\\Apps\\OtherGamingTool.exe\" --uninstall",
+            installLocation: @"C:\Apps",
+            displayName: "Kerkenez Gaming"));
+    }
+
+    [Fact]
+    public void WindowsIntegrationService_RegistersHealsMigratesLegacyAndUninstallsCleanly()
     {
         var id = Guid.NewGuid().ToString("N");
         var testRootKey = $@"Software\KerkenezGaming_Test_{id}";
-        var uninstallKey = $@"{testRootKey}\Uninstall";
+        var uninstallKey = $@"{testRootKey}\Uninstall\KerkenezGaming-genshin-overlay";
+        var legacyUninstallKey = $@"{testRootKey}\Uninstall\KerkenezGaming";
         var runKey = $@"{testRootKey}\Run";
         var tempRoot = Path.Combine(Path.GetTempPath(), $"kerkenez-gaming-test-{id}");
         var oldDir = Path.Combine(tempRoot, "old");
@@ -107,24 +131,36 @@ public class SystemIntegrationTests
             var svc = new WindowsIntegrationService(new WindowsIntegrationOptions
             {
                 UninstallSubKey = uninstallKey,
+                LegacyUninstallSubKeys = [legacyUninstallKey],
                 RunSubKey = runKey,
+                LegacyRunValueNames = ["KerkenezGaming"],
                 StartMenuProgramsDir = programsDir,
                 DesktopDir = desktopDir,
                 ExePathOverride = newExe
             });
 
-            // 1. Register Uninstall key and verify InstallDate is preserved across heals.
-            svc.EnsureUninstallRegistration("1.0.0");
+            // 1. Owned legacy Uninstall\KerkenezGaming migrates InstallDate and is removed.
+            using (var legacyKey = Registry.CurrentUser.CreateSubKey(legacyUninstallKey, writable: true)!)
+            {
+                legacyKey.SetValue("DisplayName", "Kerkenez Gaming");
+                legacyKey.SetValue("DisplayIcon", $"{oldExe},0");
+                legacyKey.SetValue("UninstallString", $"\"{oldExe}\" --uninstall");
+                legacyKey.SetValue("InstallDate", "20241231");
+            }
+
+            svc.EnsureUninstallRegistration("1.0.2");
+            Assert.Null(Registry.CurrentUser.OpenSubKey(legacyUninstallKey, writable: false));
             using (var key = Registry.CurrentUser.OpenSubKey(uninstallKey, writable: true)!)
             {
-                Assert.Equal("Kerkenez Gaming", key.GetValue("DisplayName"));
-                Assert.Equal("1.0.0", key.GetValue("DisplayVersion"));
+                Assert.Equal("Genshin Overlay & Launcher", key.GetValue("DisplayName"));
+                Assert.Equal("1.0.2", key.GetValue("DisplayVersion"));
                 Assert.Equal("KerkenezDev", key.GetValue("Publisher"));
                 Assert.Equal(newDir, key.GetValue("InstallLocation"));
                 Assert.Equal($"{newExe},0", key.GetValue("DisplayIcon"));
                 Assert.Equal($"\"{newExe}\" --uninstall", key.GetValue("UninstallString"));
                 Assert.Equal($"\"{newExe}\" --uninstall --quiet", key.GetValue("QuietUninstallString"));
                 Assert.Equal("https://github.com/KerkenezDev/KerkenezGaming", key.GetValue("URLInfoAbout"));
+                Assert.Equal("20241231", key.GetValue("InstallDate"));
 
                 // Simulate stale values & a historical InstallDate.
                 key.SetValue("InstallDate", "20250101");
@@ -133,50 +169,80 @@ public class SystemIntegrationTests
                 key.SetValue("UninstallString", $"\"{oldExe}\" --uninstall");
             }
 
-            svc.EnsureUninstallRegistration("1.0.1");
+            // Unrelated legacy key must NOT be deleted.
+            using (var otherLegacyKey = Registry.CurrentUser.CreateSubKey(legacyUninstallKey, writable: true)!)
+            {
+                otherLegacyKey.SetValue("DisplayName", "Some Other App");
+                otherLegacyKey.SetValue("DisplayIcon", @"C:\OtherApp\OtherTool.exe,0");
+                otherLegacyKey.SetValue("UninstallString", "\"C:\\OtherApp\\OtherTool.exe\" --uninstall");
+            }
+
+            svc.EnsureUninstallRegistration("1.0.3");
+            Assert.NotNull(Registry.CurrentUser.OpenSubKey(legacyUninstallKey, writable: false));
             using (var key = Registry.CurrentUser.OpenSubKey(uninstallKey, writable: false)!)
             {
-                Assert.Equal("1.0.1", key.GetValue("DisplayVersion"));
+                Assert.Equal("1.0.3", key.GetValue("DisplayVersion"));
                 Assert.Equal(newDir, key.GetValue("InstallLocation"));
                 Assert.Equal($"{newExe},0", key.GetValue("DisplayIcon"));
                 Assert.Equal($"\"{newExe}\" --uninstall", key.GetValue("UninstallString"));
                 Assert.Equal("20250101", key.GetValue("InstallDate"));
             }
 
-            // 2. Run key healing must NEVER create missing values, and MUST heal existing stale values.
+            Registry.CurrentUser.DeleteSubKeyTree(legacyUninstallKey, throwOnMissingSubKey: false);
+
+            // 2. Run key healing must NEVER create missing values, MUST heal existing stale values,
+            //    and MUST migrate owned legacy Run\KerkenezGaming -> Run\KerkenezGaming-genshin-overlay.
             svc.HealStartupRunRegistration();
             Assert.Null(Registry.CurrentUser.OpenSubKey(runKey, writable: false));
 
             using (var rk = Registry.CurrentUser.CreateSubKey(runKey, writable: true)!)
             {
-                rk.SetValue(AppInfo.UninstallKeyName, $"\"{oldExe}\" --no-elevate", RegistryValueKind.String);
+                rk.SetValue("KerkenezGaming", $"\"{oldExe}\" --no-elevate", RegistryValueKind.String);
                 rk.SetValue(AppInfo.AppName, $"{oldExe} --steam-launch", RegistryValueKind.String);
             }
 
             svc.HealStartupRunRegistration();
             using (var rk = Registry.CurrentUser.OpenSubKey(runKey, writable: false)!)
             {
+                Assert.Null(rk.GetValue("KerkenezGaming"));
                 Assert.Equal($"\"{newExe}\" --no-elevate", rk.GetValue(AppInfo.UninstallKeyName));
                 Assert.Equal($"\"{newExe}\" --steam-launch", rk.GetValue(AppInfo.AppName));
+            }
+
+            // Unrelated legacy Run value must NOT be touched.
+            using (var rk = Registry.CurrentUser.OpenSubKey(runKey, writable: true)!)
+            {
+                rk.SetValue("KerkenezGaming", "\"C:\\OtherApp\\OtherTool.exe\"", RegistryValueKind.String);
+            }
+            svc.HealStartupRunRegistration();
+            using (var rk = Registry.CurrentUser.OpenSubKey(runKey, writable: false)!)
+            {
+                Assert.Equal("\"C:\\OtherApp\\OtherTool.exe\"", rk.GetValue("KerkenezGaming"));
             }
 
             // 3. Auto-heal must NOT recreate missing shortcuts.
             svc.HealExistingShortcuts();
             Assert.Equal((false, false), svc.GetShortcutStatus());
 
-            // 4. Legacy top-level Start Menu shortcut migrates into Programs\Kerkenez on heal.
+            // 4. Legacy Start Menu shortcuts (top-level & "Kerkenez Gaming.lnk") migrate to Programs\Kerkenez\Genshin Overlay & Launcher.lnk.
             var legacyTopLevelStartMenu = Path.Combine(programsDir, AppInfo.ShortcutFileName);
+            var legacyOldNameStartMenu = Path.Combine(svc.GetStartMenuFolderPath(), "Kerkenez Gaming.lnk");
             ShellLinkHelper.WriteShortcut(legacyTopLevelStartMenu, oldExe, "Old");
+            ShellLinkHelper.WriteShortcut(legacyOldNameStartMenu, oldExe, "Old Name");
             svc.HealExistingShortcuts();
             Assert.False(File.Exists(legacyTopLevelStartMenu));
+            Assert.False(File.Exists(legacyOldNameStartMenu));
             Assert.True(File.Exists(svc.GetStartMenuShortcutPath()));
+            Assert.Equal("Genshin Overlay & Launcher.lnk", Path.GetFileName(svc.GetStartMenuShortcutPath()));
             Assert.True(ShellLinkHelper.TryReadShortcut(svc.GetStartMenuShortcutPath(), out var migratedMeta));
             Assert.NotNull(migratedMeta);
             Assert.False(SystemIntegrationModels.ShortcutNeedsHeal(migratedMeta!, newExe, AppInfo.ShortcutDescription));
 
-            // 5. Desktop shortcut created via Settings action & drifted shortcut auto-heals on launch.
-            var (deskOk, _) = svc.CreateOrUpdateDesktopShortcut();
-            Assert.True(deskOk);
+            // 5. Legacy Desktop shortcut migrates and drifted shortcut auto-heals on launch.
+            var legacyDesktop = Path.Combine(desktopDir, "Kerkenez Gaming.lnk");
+            ShellLinkHelper.WriteShortcut(legacyDesktop, oldExe, "Old Desktop");
+            svc.HealExistingShortcuts();
+            Assert.False(File.Exists(legacyDesktop));
             Assert.Equal((true, true), svc.GetShortcutStatus());
 
             ShellLinkHelper.WriteShortcut(svc.GetDesktopShortcutPath(), oldExe, "Stale");
@@ -185,7 +251,7 @@ public class SystemIntegrationTests
             Assert.NotNull(healedDesk);
             Assert.False(SystemIntegrationModels.ShortcutNeedsHeal(healedDesk!, newExe, AppInfo.ShortcutDescription));
 
-            // 6. Uninstall preserves sibling shortcuts in Programs\Kerkenez.
+            // 6. Uninstall preserves sibling shortcuts & unrelated legacy Run value, while cleaning owned keys/shortcuts.
             var siblingShortcut = Path.Combine(svc.GetStartMenuFolderPath(), "Other Kerkenez App.lnk");
             File.WriteAllText(siblingShortcut, "sibling");
 
@@ -195,6 +261,7 @@ public class SystemIntegrationTests
             {
                 Assert.Null(rk.GetValue(AppInfo.UninstallKeyName));
                 Assert.Null(rk.GetValue(AppInfo.AppName));
+                Assert.Equal("\"C:\\OtherApp\\OtherTool.exe\"", rk.GetValue("KerkenezGaming"));
             }
             Assert.Equal((false, false), svc.GetShortcutStatus());
             Assert.True(File.Exists(siblingShortcut));

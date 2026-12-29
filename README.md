@@ -10,8 +10,9 @@ Monorepo for Kerkenez gaming utilities on Windows.
 
 Every push or pull request to `main` automatically discovers and builds all enabled sub-projects using [`.github/workflows/ci-release.yml`](./.github/workflows/ci-release.yml).
 
-- **Monorepo release**: push a tag like `v1.0.0` to build all sub-projects and publish a combined GitHub Release with `SHA256SUMS.txt`.
-- **Single-project release**: push a tag like `<project-id>-v1.1.0` (e.g. `genshin-overlay-v1.1.0`) to build and release only that sub-project.
+- **Monorepo release**: push a tag like `v1.0.2` to build all sub-projects and publish a combined GitHub Release with `SHA256SUMS.txt`.
+- **Single-project release (recommended)**: push a tag like `<project-id>-v<semver>` (e.g. `genshin-overlay-v1.1.0`) to build and release only that sub-project.
+- **Auto-generated catalog**: [`gaming-catalog.json`](./gaming-catalog.json) is generated from all `*/kerkenez.project.json` manifests via [`scripts/generate-gaming-catalog.py`](./scripts/generate-gaming-catalog.py) and synced automatically on push to `main`.
 
 ## Adding a New Sub-Project
 

@@ -11,7 +11,9 @@ namespace GenshinOverlay.App.Services;
 internal sealed record WindowsIntegrationOptions
 {
     public string UninstallSubKey { get; init; } = SystemIntegrationModels.UninstallRegistrySubKey;
+    public IReadOnlyList<string> LegacyUninstallSubKeys { get; init; } = SystemIntegrationModels.LegacyUninstallRegistrySubKeys;
     public string RunSubKey { get; init; } = SystemIntegrationModels.RunRegistrySubKey;
+    public IReadOnlyList<string> LegacyRunValueNames { get; init; } = SystemIntegrationModels.LegacyRunValueNames;
     public string StartMenuProgramsDir { get; init; } = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
     public string DesktopDir { get; init; } = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
     public string? ExePathOverride { get; init; }
@@ -102,6 +104,30 @@ internal sealed class WindowsIntegrationService
 
         var payload = SystemIntegrationModels.BuildUninstallPayload(exePath, displayVersion, exeSize);
 
+        string? migratedInstallDate = null;
+        var ownedLegacyKeys = FindOwnedLegacyUninstallSubKeys();
+        foreach (var legacySubKey in ownedLegacyKeys)
+        {
+            if (migratedInstallDate is not null)
+            {
+                break;
+            }
+
+            try
+            {
+                using var legacyKey = Registry.CurrentUser.OpenSubKey(legacySubKey, writable: false);
+                var legacyDate = legacyKey?.GetValue("InstallDate") as string;
+                if (!string.IsNullOrWhiteSpace(legacyDate))
+                {
+                    migratedInstallDate = legacyDate;
+                }
+            }
+            catch
+            {
+                // Ignore read errors on legacy keys.
+            }
+        }
+
         using var key = Registry.CurrentUser.CreateSubKey(_options.UninstallSubKey, writable: true);
         if (key is null)
         {
@@ -126,7 +152,25 @@ internal sealed class WindowsIntegrationService
         var existingInstallDate = key.GetValue("InstallDate") as string;
         if (string.IsNullOrWhiteSpace(existingInstallDate))
         {
-            key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), RegistryValueKind.String);
+            var installDate = migratedInstallDate ?? DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            key.SetValue("InstallDate", installDate, RegistryValueKind.String);
+        }
+
+        foreach (var legacySubKey in ownedLegacyKeys)
+        {
+            if (string.Equals(legacySubKey, _options.UninstallSubKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            try
+            {
+                Registry.CurrentUser.DeleteSubKeyTree(legacySubKey, throwOnMissingSubKey: false);
+            }
+            catch
+            {
+                // Best-effort cleanup of owned legacy key.
+            }
         }
     }
 
@@ -145,6 +189,28 @@ internal sealed class WindowsIntegrationService
                 SystemIntegrationModels.TryHealRunCommandValue(existing, exePath, out var healed))
             {
                 runKey.SetValue(valueName, healed, RegistryValueKind.String);
+            }
+        }
+
+        foreach (var legacyValueName in _options.LegacyRunValueNames)
+        {
+            if (string.Equals(legacyValueName, AppInfo.UninstallKeyName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (runKey.GetValue(legacyValueName) is string existing &&
+                SystemIntegrationModels.IsOwnedByThisApp(existing))
+            {
+                if (runKey.GetValue(AppInfo.UninstallKeyName) is null)
+                {
+                    var migrated = SystemIntegrationModels.TryHealRunCommandValue(existing, exePath, out var healed)
+                        ? healed
+                        : existing;
+                    runKey.SetValue(AppInfo.UninstallKeyName, migrated, RegistryValueKind.String);
+                }
+
+                runKey.DeleteValue(legacyValueName, throwOnMissingValue: false);
             }
         }
     }
@@ -211,6 +277,18 @@ internal sealed class WindowsIntegrationService
             // Ignore cleanup errors for missing or inaccessible keys.
         }
 
+        foreach (var legacySubKey in FindOwnedLegacyUninstallSubKeys())
+        {
+            try
+            {
+                Registry.CurrentUser.DeleteSubKeyTree(legacySubKey, throwOnMissingSubKey: false);
+            }
+            catch
+            {
+                // Ignore cleanup errors for legacy keys.
+            }
+        }
+
         try
         {
             using var runKey = Registry.CurrentUser.OpenSubKey(_options.RunSubKey, writable: true);
@@ -219,6 +297,15 @@ internal sealed class WindowsIntegrationService
                 foreach (var valueName in SystemIntegrationModels.RunValueNames)
                 {
                     runKey.DeleteValue(valueName, throwOnMissingValue: false);
+                }
+
+                foreach (var legacyValueName in _options.LegacyRunValueNames)
+                {
+                    if (runKey.GetValue(legacyValueName) is string existing &&
+                        SystemIntegrationModels.IsOwnedByThisApp(existing))
+                    {
+                        runKey.DeleteValue(legacyValueName, throwOnMissingValue: false);
+                    }
                 }
             }
         }
@@ -298,12 +385,50 @@ internal sealed class WindowsIntegrationService
         }
     }
 
+    private List<string> FindOwnedLegacyUninstallSubKeys()
+    {
+        var owned = new List<string>();
+        foreach (var legacySubKey in _options.LegacyUninstallSubKeys)
+        {
+            try
+            {
+                using var legacyKey = Registry.CurrentUser.OpenSubKey(legacySubKey, writable: false);
+                if (legacyKey is null)
+                {
+                    continue;
+                }
+
+                var isOwned = SystemIntegrationModels.IsLegacyUninstallKeyOwnedByThisApp(
+                    legacyKey.GetValue("DisplayIcon") as string,
+                    legacyKey.GetValue("UninstallString") as string,
+                    legacyKey.GetValue("InstallLocation") as string,
+                    legacyKey.GetValue("DisplayName") as string);
+                if (isOwned)
+                {
+                    owned.Add(legacySubKey);
+                }
+            }
+            catch
+            {
+                // Ignore inaccessible legacy keys.
+            }
+        }
+
+        return owned;
+    }
+
     private static void TryStopOtherRunningInstances()
     {
         var msg = Win32Interop.RegisterWindowMessageW(AppInfo.RequestExitWindowMessageName);
         if (msg != 0)
         {
             Win32Interop.PostMessageW(Win32Interop.HWND_BROADCAST, msg, nint.Zero, nint.Zero);
+        }
+
+        var legacyMsg = Win32Interop.RegisterWindowMessageW(AppInfo.LegacyRequestExitWindowMessageName);
+        if (legacyMsg != 0 && legacyMsg != msg)
+        {
+            Win32Interop.PostMessageW(Win32Interop.HWND_BROADCAST, legacyMsg, nint.Zero, nint.Zero);
         }
 
         var currentPid = Environment.ProcessId;
